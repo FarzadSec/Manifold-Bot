@@ -29,7 +29,7 @@ function telegram($method, $datas = [],$botToken = null)
             ];
         }
     }
-    $url = "https://api.telegram.org/bot" . $ApiToken . "/" . $method;
+    $url = (function_exists('telegramApiBase') ? telegramApiBase() : 'https://api.telegram.org') . "/bot" . $ApiToken . "/" . $method;
     $ch = curl_init();
     curl_setopt($ch, CURLOPT_URL, $url);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);

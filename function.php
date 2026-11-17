@@ -1723,6 +1723,7 @@ function finishAddPanel()
         "mikrotik" => "noteMikrotikAccounting",
         "hiddify" => "noteSetAdminUuid",
     ];
+    // Manifold Bot: a Manifold panel gets its own summary (see manifold/admin.php).
     if (isset($panelNotes[$panelData['type']])) {
         sendmessage($from_id, $textbotlang['Admin']['managepanel'][$panelNotes[$panelData['type']]], null, 'HTML');
     }
@@ -1811,6 +1812,11 @@ function addBackgroundImage($urlimage, $qrCodeResult, $backgroundPath)
 
 function checktelegramip()
 {
+    // Updates relayed by a self-hosted Bot API server come from its own address,
+    // not Telegram's; the webhook secret checked right after is what guards them.
+    if (function_exists('telegramApiBase') && telegramApiBase() !== 'https://api.telegram.org') {
+        return true;
+    }
     $clientIp = $_SERVER['REMOTE_ADDR'] ?? '';
     if (!is_string($clientIp) || $clientIp === '') {
         return false;
@@ -2310,8 +2316,20 @@ function languagechange($path_dir = null, string $lang = 'fa')
     $base_dir = $path_dir ?: __DIR__;
     $texts = require $base_dir . '/lang/' . $lang . '.php';
     if (is_array($texts))
+        manifold_apply_lang_layer($texts, $lang);
+    if (is_array($texts))
         bottext_apply_overrides($texts, $lang);
     return $texts;
+}
+// Manifold Bot: its own texts sit between the base language file and the admin's edits.
+function manifold_apply_lang_layer(array &$base, $lang)
+{
+    $layerFile = __DIR__ . '/manifold/lang/' . $lang . '.php';
+    if (!is_file($layerFile)) {
+        $layerFile = __DIR__ . '/manifold/lang/en.php';
+    }
+    if (is_file($layerFile) && is_array($layer = include $layerFile))
+        $base = array_replace_recursive($base, $layer);
 }
 function bottext_apply_overrides(array &$base, $lang)
 {
@@ -2537,6 +2555,11 @@ function sendMessageService($panel_info, $config, $sub_link, $username_service, 
         $reply_markup = null;
     $user_id = $user_id == null ? $from_id : $user_id;
     if (isTelegramChatIdEmpty($user_id)) {
+        return;
+    }
+    // Manifold Bot: a Manifold service can be several accounts with files per protocol.
+    if (($panel_info['type'] ?? '') === 'manifold' && class_exists('ManifoldDelivery')) {
+        ManifoldDelivery::send($panel_info, (string) $username_service, $invoice_id, $user_id, $reply_markup);
         return;
     }
     $STATUS_SEND_MESSAGE_PHOTO = $panel_info['config'] == "onconfig" && (is_array($config) ? count($config) : 0) != 1 ? false : true;

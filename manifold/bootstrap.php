@@ -1,0 +1,8 @@
+<?php
+// Manifold Bot: loads the Manifold integration. Required from panels/bootstrap.php,
+// so it is available wherever the panel drivers are.
+
+require_once __DIR__ . '/src/Profile.php';
+require_once __DIR__ . '/src/Bundle.php';
+require_once __DIR__ . '/src/Links.php';
+require_once __DIR__ . '/src/Delivery.php';

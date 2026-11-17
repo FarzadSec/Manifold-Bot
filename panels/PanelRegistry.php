@@ -3,6 +3,7 @@
 class PanelRegistry
 {
     private static $types = [
+        'manifold' => 'Manifold',
         'marzban' => 'Marzban',
         'marzneshin' => 'Marzneshin',
         'x-ui_single' => 'XuiSingle',

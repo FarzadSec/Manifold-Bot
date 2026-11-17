@@ -608,7 +608,7 @@ function usr_active_bot_agent(array $data, string $method): void
         sendJsonResponse(false, "You are allowed to build a robot.");
     if (!preg_match('/^\d+:[A-Za-z0-9_-]{30,}$/', (string) $data['token']))
         sendJsonResponse(false, "You are allowed! Token inavlid");
-    $getInfoTokenRaw = @file_get_contents("https://api.telegram.org/bot{$data['token']}/getme");
+    $getInfoTokenRaw = @file_get_contents(telegramApiBase() . "/bot{$data['token']}/getme");
     $getInfoToken = $getInfoTokenRaw === false ? null : json_decode($getInfoTokenRaw, true);
     if (!is_array($getInfoToken) or empty($getInfoToken['ok']) or empty($getInfoToken['result']['username']))
         sendJsonResponse(false, "You are allowed! Token inavlid");
@@ -684,7 +684,7 @@ function usr_remove_agent_bot(array $data, string $method): void
         error_log('Failed to remove bot directory: ' . $dirsource);
     }
     if (!empty($contentbot['bot_token'])) {
-        file_get_contents("https://api.telegram.org/bot{$contentbot['bot_token']}/deletewebhook");
+        file_get_contents(telegramApiBase() . "/bot{$contentbot['bot_token']}/deletewebhook");
     }
     $stmt = $pdo->prepare("DELETE FROM botsaz WHERE id_user = :id_user");
     $stmt->execute([':id_user' => $data['chat_id']]);

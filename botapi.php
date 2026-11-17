@@ -1,5 +1,13 @@
 <?php
 require_once 'config.php';
+// Manifold Bot: the Bot API address can be moved to a self-hosted Bot API server
+// (or a test double) by setting $telegram_api_base in config.php.
+function telegramApiBase(): string
+{
+    global $telegram_api_base;
+    $base = is_string($telegram_api_base ?? null) ? trim($telegram_api_base) : '';
+    return $base !== '' ? rtrim($base, '/') : 'https://api.telegram.org';
+}
 function isTelegramChatIdEmpty($chat_id): bool
 {
     if ($chat_id === null || $chat_id === false) {
@@ -158,7 +166,7 @@ function telegram($method, $datas = [], $token = null, $allowEmojiFallback = tru
     global $APIKEY;
 
     $token = $token === null ? $APIKEY : $token;
-    $url = "https://api.telegram.org/bot" . $token . "/" . $method;
+    $url = telegramApiBase() . "/bot" . $token . "/" . $method;
 
     foreach (['chat_id', 'from_chat_id'] as $chatIdKey) {
         if (array_key_exists($chatIdKey, $datas) && isTelegramChatIdEmpty($datas[$chatIdKey])) {

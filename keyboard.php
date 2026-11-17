@@ -1033,7 +1033,7 @@ $change_product = json_encode([
         [['text' => $textbotlang['keyboard']['volumeResetType']], ['text' => $textbotlang['keyboard']['note']]],
         [['text' => $textbotlang['keyboard']['productLocation']], ['text' => $textbotlang['keyboard']['category']]],
         [['text' => $textbotlang['keyboard']['setInbound']], ['text' => $textbotlang['keyboard']['showFirstPurchase']]],
-        [['text' => $textbotlang['keyboard']['productSaleStatus']]],
+        [['text' => $textbotlang['keyboard']['productSaleStatus']], ['text' => $textbotlang['keyboard']['mfProductProfile']]],
         [['text' => $textbotlang['keyboard']['hidePanel']], ['text' => $textbotlang['keyboard']['deleteAllHiddenPanels']]],
         [['text' => $textbotlang['Admin']['backAdminBtn']], ['text' => $textbotlang['Admin']['backMenuBtn']]]
     ],
@@ -1076,6 +1076,9 @@ $panelOptionRows = [
     'mirza_agent' => [['panelName', 'deletePanel'], ['editPassword'], ['editPanelUrl', 'panelSetting'], ['accountCreateLimit', 'changeUserGroup'], ...$panelPriceRows, ...$panelLimitRows],
     'Manualsale' => [['panelName', 'deletePanel'], ['usernameMethod'], ['accountCreateLimit', 'changeUserGroup'], ['addConfig', 'deleteConfig'], ['editConfig']],
 ];
+// Manifold Bot: a Manifold panel's own page is its sale profile; the rest are the bot's
+// generic panel settings.
+$panelOptionRows['manifold'] = [['manualCreateConfig', 'mfSalesProfile'], ['panelName', 'deletePanel'], ['editPassword', 'editPanelUrl'], ['renewalMethod', 'usernameMethod'], ['accountCreateLimit', 'changeUserGroup'], $panelTestRow, ...$panelPriceRows, ['changeLocationPrice'], ...$panelLimitRows];
 $panelOptionRows['mikrotik'] = $panelOptionRows['ibsng'];
 $panelOptionRows['nexora'] = $panelOptionRows['rebecca'];
 $panelOptionRows['wg_mate'] = $panelOptionRows['rebecca'];
@@ -1153,6 +1156,9 @@ $keyboardtimereset = json_encode([
 ]);
 $keyboardtypepanel = json_encode([
     'inline_keyboard' => [
+        [
+            ['text' => $textbotlang['keyboard']['manifoldPanel'], 'callback_data' => "typepanel#manifold"],
+        ],
         [
             ['text' => $textbotlang['keyboard']['marzban'], 'callback_data' => "typepanel#marzban"],
             ['text' => $textbotlang['keyboard']['marzneshin'], 'callback_data' => "typepanel#marzneshin"]

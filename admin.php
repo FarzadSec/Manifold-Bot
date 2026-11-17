@@ -110,6 +110,10 @@ if ($adminrulecheck['rule'] != "administrator") {
         return;
     }
 }
+// Manifold Bot: the Manifold settings pages handle their own buttons and steps.
+if ((include __DIR__ . '/manifold/admin.php') === true) {
+    return;
+}
 $isGatewayOptionClick = preg_match('/^paygwopt-(\w+)$/', $datain, $gatewayOption);
 if ($isGatewayOptionClick) {
     $text = $textbotlang['keyboard'][$gatewayOption[1]] ?? '';
@@ -764,7 +768,7 @@ if ($datain == "paygwback") {
 } elseif ($text == $textbotlang['Admin']['btnKeyboard']['addPanel'] && $adminrulecheck['rule'] == "administrator") {
     sendmessage($from_id, $textbotlang['Admin']['managepanel']['Inbound']['getPanelType'], $keyboardtypepanel, 'HTML');
 } elseif (preg_match('/^typepanel#(.+)$/', $datain, $dataget) && $adminrulecheck['rule'] == "administrator") {
-    if (!in_array($dataget[1], ["marzban", "marzneshin", "pasarguard", "mirza_agent", "x-ui_single", "Manualsale", "hiddify", "WGDashboard", "ibsng", "mikrotik", "rebecca", "nexora", "wg_mate"], true)) {
+    if (!in_array($dataget[1], ["manifold", "marzban", "marzneshin", "pasarguard", "mirza_agent", "x-ui_single", "Manualsale", "hiddify", "WGDashboard", "ibsng", "mikrotik", "rebecca", "nexora", "wg_mate"], true)) {
         return;
     }
     deletemessage($from_id, $message_id);
@@ -793,10 +797,11 @@ if ($datain == "paygwback") {
         finishAddPanel();
         return;
     }
-    sendmessage($from_id, $textbotlang['Admin']['managepanel']['addPanelUrl'], $backadmin, 'HTML');
+    $isManifoldPanel = json_decode($user['Processing_value'], true)['type'] == "manifold";
+    sendmessage($from_id, $isManifoldPanel ? $textbotlang['manifold']['admin']['askUrl'] : $textbotlang['Admin']['managepanel']['addPanelUrl'], $backadmin, 'HTML');
     step('add_link_panel', $from_id);
 } elseif ($user['step'] == "add_link_panel") {
-    $text = normalizePanelUrl($text);
+    $text = json_decode($user['Processing_value'], true)['type'] == "manifold" ? normalizeManifoldUrl($text) : normalizePanelUrl($text);
     if (!filter_var($text, FILTER_VALIDATE_URL)) {
         sendmessage($from_id, $textbotlang['Admin']['managepanel']['invalidDomain'], $backadmin, 'HTML');
         return;
@@ -807,6 +812,10 @@ if ($datain == "paygwback") {
         savedata("save", "username", "null");
         savedata("save", "password", "null");
         finishAddPanel();
+    } elseif ($paneltype == "manifold") {
+        savedata("save", "username", "null");
+        sendmessage($from_id, $textbotlang['manifold']['admin']['askToken'], $backadmin, 'HTML');
+        step('add_password_panel', $from_id);
     } elseif (in_array($paneltype, ["WGDashboard", "x-ui_single", "mirza_agent", "rebecca", "nexora", "wg_mate"], true)) {
         savedata("save", "username", "null");
         sendmessage($from_id, $textbotlang['Admin']['agentbot']['askToken'], $backadmin, 'HTML');
@@ -820,8 +829,24 @@ if ($datain == "paygwback") {
     sendmessage($from_id, $textbotlang['Admin']['managepanel']['getPassword'], $backadmin, 'HTML');
     step('add_password_panel', $from_id);
 } elseif ($user['step'] == "add_password_panel") {
+    $newPanel = json_decode($user['Processing_value'], true);
+    if (($newPanel['type'] ?? '') == "manifold") {
+        // Checked before the panel is saved: a wrong address or token is caught here.
+        $probe = new ManifoldApi(['url_panel' => $newPanel['url_panel'], 'password_panel' => trim($text)]);
+        $probeStatus = $probe->inbounds();
+        if (!$probeStatus['ok']) {
+            sendmessage($from_id, sprintf($textbotlang['manifold']['admin']['connectFailed'], htmlspecialchars($probeStatus['msg'] !== '' ? $probeStatus['msg'] : 'HTTP ' . $probeStatus['status'], ENT_NOQUOTES, 'UTF-8')), $backadmin, 'HTML');
+            return;
+        }
+    }
     savedata("save", "password", trim($text));
     finishAddPanel();
+    if (($newPanel['type'] ?? '') == "manifold") {
+        $addedPanel = select("marzban_panel", "*", "name_panel", $newPanel['namepanel'], "select");
+        if (is_array($addedPanel)) {
+            mf_after_add($addedPanel, $from_id);
+        }
+    }
 }
 //_____________________[ message ]____________________________//
 elseif ($datain == "systemsms") {
@@ -2556,12 +2581,13 @@ elseif ($datain == "systemsms") {
             $text_marzban = (!empty($Check_token['error']) || !empty($Check_token['errror'])) ? panelErrorText($Check_token['error'] ?? $Check_token['errror']) : $textbotlang['Admin']['managepanel']['errorStatusPanel'] . json_encode($Check_token);
             sendmessage($from_id, $text_marzban, $panelOptions['marzban'], 'HTML');
         }
-    } elseif ($marzban_list_get['type'] == "x-ui_single") {
-        $status_server = status_server_xui($marzban_list_get);
+    } elseif ($marzban_list_get['type'] == "x-ui_single" || $marzban_list_get['type'] == "manifold") {
+        $panelTypeKey = $marzban_list_get['type'];
+        $status_server = $panelTypeKey == "manifold" ? status_server_manifold($marzban_list_get) : status_server_xui($marzban_list_get);
         if (isset($status_server['status']) && $status_server['status'] != 200) {
-            sendmessage($from_id, $textbotlang['Admin']['managepanel']['xuiErrorCode'] . $status_server['status'], $panelOptions['x-ui_single'], 'HTML');
+            sendmessage($from_id, $textbotlang['Admin']['managepanel']['xuiErrorCode'] . $status_server['status'], $panelOptions[$panelTypeKey], 'HTML');
         } elseif (isset($status_server['error']) && $status_server['error'] != 200) {
-            sendmessage($from_id, panelErrorText($status_server['error']), $panelOptions['x-ui_single'], 'HTML');
+            sendmessage($from_id, panelErrorText($status_server['error']), $panelOptions[$panelTypeKey], 'HTML');
         } else {
             $status_server = json_decode($status_server['body'], true);
             function percent($current, $total)
@@ -2601,7 +2627,7 @@ elseif ($datain == "systemsms") {
             ];
 
             $message = strtr($text_x_ui, $replace);
-            sendmessage($from_id, $message, $panelOptions['x-ui_single'], 'HTML');
+            sendmessage($from_id, $message, $panelOptions[$panelTypeKey], 'HTML');
         }
     } elseif ($marzban_list_get['type'] == "mirza_agent") {
         sendmessage($from_id, $textbotlang['users']['selectoption'], $panelOptions['mirza_agent'], 'HTML');
@@ -2735,7 +2761,8 @@ elseif ($datain == "systemsms") {
     sendmessage($from_id, $textbotlang['Admin']['managepanel']['getUrlNew'], $backadmin, 'HTML');
     step('GeturlNew', $from_id);
 } elseif ($user['step'] == "GeturlNew") {
-    $text = normalizePanelUrl($text);
+    $editedPanel = select("marzban_panel", "type", "name_panel", $user['Processing_value'], "select");
+    $text = is_array($editedPanel) && $editedPanel['type'] == "manifold" ? normalizeManifoldUrl($text) : normalizePanelUrl($text);
     if (!filter_var($text, FILTER_VALIDATE_URL)) {
         sendmessage($from_id, $textbotlang['Admin']['managepanel']['invalidDomain'], $backadmin, 'HTML');
         return;
@@ -7020,7 +7047,7 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     $response = getFileddire($photoid);
     if ($response['ok']) {
         $filePath = $response['result']['file_path'];
-        $fileUrl = "https://api.telegram.org/file/bot$APIKEY/$filePath";
+        $fileUrl = telegramApiBase() . "/file/bot$APIKEY/$filePath";
         $fileContent = file_get_contents($fileUrl);
         file_put_contents("custom.jpg", $fileContent);
         file_put_contents("images.jpg", $fileContent);
@@ -7988,7 +8015,7 @@ if (isset($update["inline_query"])) {
     sendmessage($from_id, $texbot, $backadmin, 'HTML');
     step("gettokenbot", $from_id);
 } elseif ($user['step'] == "gettokenbot") {
-    $getInfoToken = json_decode(file_get_contents("https://api.telegram.org/bot$text/getme"), true);
+    $getInfoToken = json_decode(file_get_contents(telegramApiBase() . "/bot$text/getme"), true);
     if ($getInfoToken == false or !$getInfoToken['ok']) {
         sendmessage($from_id, $textbotlang['Admin']['agentbot']['invalidToken'], $backadmin, 'HTML');
         return;
@@ -8058,7 +8085,7 @@ if (isset($update["inline_query"])) {
         error_log('Failed to remove bot directory: ' . $dirsource);
     }
     if (!empty($contentbto['bot_token'])) {
-        file_get_contents("https://api.telegram.org/bot{$contentbto['bot_token']}/deletewebhook");
+        file_get_contents(telegramApiBase() . "/bot{$contentbto['bot_token']}/deletewebhook");
     }
     $stmt = $pdo->prepare("DELETE FROM botsaz WHERE id_user = :id_user");
     $stmt->bindParam(':id_user', $id_user, PDO::PARAM_STR);

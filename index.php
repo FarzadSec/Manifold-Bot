@@ -1183,6 +1183,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         }
         $textinfo = sprintf($textbotlang['users']['status']['infoFull'], $status_var, $DataUserOut['username'], $userpassword, $nameconfig, $nameloc['Service_location'], $nameloc['name_product'], $LastTraffic, $usedTrafficGb, $RemainingVolume, $Percent, $expirationDate, $day, $textconnect);
     }
+    $textinfo .= ManifoldDelivery::accountsBlock($marzban, $DataUserOut);
     if ($user['step'] == "getuseragnetservice") {
         sendmessage($from_id, $textinfo, $keyboardsetting, 'html');
     } elseif ($datain == "productcheckdata") {
@@ -1303,6 +1304,15 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     }
     if ($nameloc == false) {
         sendmessage($from_id, $textbotlang['users']['status']['userNotFound'], null, 'html');
+        return;
+    }
+    // Manifold Bot: a Manifold service is sent again as a whole (every account, file and value).
+    $configPanel = select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
+    if (is_array($configPanel) && $configPanel['type'] == "manifold") {
+        if (!empty($callback_query_id)) {
+            telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $textbotlang['manifold']['delivery']['resending'] ?? '']);
+        }
+        ManifoldDelivery::send($configPanel, $nameloc['username'], $nameloc['id_invoice'], $from_id, null, null, $textbotlang['manifold']['delivery']['headerResent']);
         return;
     }
     $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username']);
@@ -2048,6 +2058,12 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         sendmessage($from_id, $textbotlang['users']['changeLink']['error'], null, 'HTML');
         return;
     }
+    if ($marzban_list_get['type'] == "manifold") {
+        // Manifold Bot: new links, files and passwords for every account of the service.
+        deletemessage($from_id, $message_id);
+        ManifoldDelivery::send($marzban_list_get, $nameloc['username'], $nameloc['id_invoice'], $from_id, null, null, $textbotlang['manifold']['delivery']['headerNewLink']);
+        $textconfig = null;
+    } else {
     $textconfig = $textbotlang['users']['changeLink']['updated'];
     if ($marzban_list_get['sublink'] == "onsublink") {
         $output_config_link = $DataUserOut['subscription_url'];
@@ -2066,6 +2082,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         Editmessagetext($from_id, $message_id, $textconfig, $bakinfos);
     }
     sendWireguardFiles($from_id, $DataUserOut['wireguard'] ?? [], $nameloc['username']);
+    }
     $timejalali = jdate('Y/m/d H:i:s');
     $text_report = sprintf($textbotlang['Admin']['reportgroup']['linkChanged'], $from_id, $username, $nameloc['username'], $first_name, $marzban_list_get['name_panel'], $user['agent'], $timejalali);
     if (strlen($setting['Channel_Report']) > 0) {
@@ -2490,6 +2507,10 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
             }
         }
     }
+    if ($marzban_list_get_new['type'] == "manifold") {
+        // Manifold Bot: the new connection details follow in their own messages.
+        $output_config_link = "";
+    }
     $limitnew = $user['limitchangeloc'] + 1;
     update("user", "limitchangeloc", $limitnew, "id", $from_id);
     $textchangeloc = sprintf($textbotlang['users']['changeLocation']['success'], $marzban_list_get_new['name_panel'], $nameloc['username'], $RemainingVolume, $expirationDate, $day, $output_config_link);
@@ -2498,6 +2519,9 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         update("invoice", "inboundid", $marzban_list_get_new['inboundid'], "username", $nameloc['username']);
     }
     Editmessagetext($from_id, $message_id, $textchangeloc, $keyboardextend);
+    if ($marzban_list_get_new['type'] == "manifold") {
+        ManifoldDelivery::send($marzban_list_get_new, $nameloc['username'], $nameloc['id_invoice'], $from_id, null, null, $textbotlang['manifold']['delivery']['headerMoved']);
+    }
     sendWireguardFiles($from_id, $dataoutput['wireguard'] ?? [], $nameloc['username']);
     $balanceformatsell = number_format(select("user", "Balance", "id", $from_id, "select")['Balance'], 0);
     $format_byte = formatBytes($data_limit);

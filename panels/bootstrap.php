@@ -11,6 +11,8 @@ require_once __DIR__ . '/Api/mirza_agent.php';
 require_once __DIR__ . '/Api/Rebeca.php';
 require_once __DIR__ . '/Api/nexora.php';
 require_once __DIR__ . '/Api/wgmate.php';
+require_once __DIR__ . '/Api/manifold.php';
 
 require_once __DIR__ . '/BasePanelDriver.php';
 require_once __DIR__ . '/PanelRegistry.php';
+require_once __DIR__ . '/../manifold/bootstrap.php';

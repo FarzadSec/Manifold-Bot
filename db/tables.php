@@ -27,4 +27,7 @@ return [
     'logs_api',
     'category',
     'reagent_report',
+    // Manifold Bot
+    'manifold_profile',
+    'manifold_account',
 ];
