@@ -1169,8 +1169,8 @@ choose_source() {
             local l; l=$(get_latest_version)
             if [ -n "$l" ]; then SRC_ZIP_URL="${tagbase}/${l}"; SRC_LABEL="Release ${l}";
             else
-                echo -e " ${C_WARN}Could not detect latest release; falling back to Beta.${CR}"
-                SRC_ZIP_URL="$beta"; SRC_LABEL="Beta (main)"
+                echo -e " ${C_DIM}No release found; using the main branch.${CR}"
+                SRC_ZIP_URL="$beta"; SRC_LABEL="main"
             fi
             return 0 ;;
         2)
