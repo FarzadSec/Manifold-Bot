@@ -3,7 +3,7 @@
 // (lang/override and the bot's text editor), so every text here can still be changed
 // from the bot or the web panel.
 
-return [
+return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
     'manifold' => [
         'admin' => [
             'askUrl' => '🌐 آدرس پنل Manifold را بفرستید، همراه با مسیر پایه‌ی پنل.
@@ -198,5 +198,14 @@ return [
         'mfSalesProfile' => '🧩 سناریوی فروش و تحویل',
         'mfProductProfile' => '🧩 تنظیمات Manifold',
         'mfAppearance' => '🎨 ظاهر و ایموجی متحرک',
+        // Customer buttons, reworded with the rest of the customer texts.
+        'refreshInfo' => '🔄 به‌روزرسانی',
+        'infoRefreshed' => '🔄 به‌روز شد',
+        'viewTutorial' => '📖 آموزش اتصال',
+        'sendDisruptionReport' => '📡 گزارش قطعی',
+        'deleteService' => '🗑 حذف سرویس',
+        'sendMessageToSupport' => '💬 پیام به پشتیبانی',
+        'selectCustomName' => '✍️ انتخاب نام دلخواه',
+        'rejoin' => '📢 عضویت دوباره در کانال',
     ],
-];
+]);
