@@ -2285,7 +2285,12 @@ function restoreCustomEmojiLabel($value)
         return $value;
     }
     $map = customEmojiLabels();
-    return $map[$value] ?? $value;
+    if (isset($map[$value])) {
+        return $map[$value];
+    }
+    // Manifold Bot: a reply button whose emoji the theme showed as an icon is sent back
+    // without it.
+    return class_exists('ManifoldEmojiTheme') ? ManifoldEmojiTheme::restoreLabel($value) : $value;
 }
 function applyKeyboardLabels($rows, array $labels)
 {

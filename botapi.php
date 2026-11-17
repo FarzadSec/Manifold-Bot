@@ -1,5 +1,6 @@
 <?php
 require_once 'config.php';
+require_once __DIR__ . '/manifold/src/EmojiTheme.php';
 // Manifold Bot: the Bot API address can be moved to a self-hosted Bot API server
 // (or a test double) by setting $telegram_api_base in config.php.
 function telegramApiBase(): string
@@ -182,6 +183,10 @@ function telegram($method, $datas = [], $token = null, $allowEmojiFallback = tru
         unset($datas['message_thread_id']);
     }
 
+    // Manifold Bot: animated emoji and button colours chosen by the admin.
+    if ($token === $APIKEY && class_exists('ManifoldEmojiTheme')) {
+        $datas = ManifoldEmojiTheme::apply($datas);
+    }
     $premiumEmojiPayload = null;
     if (function_exists('splitCustomEmojiLabel') && payloadHasCustomEmoji($datas)) {
         $premiumEmojiPayload = $datas;

@@ -327,7 +327,87 @@ if (!function_exists('mf_t')) {
     }
 }
 
+if (!function_exists('mf_look_page')) {
+    function mf_look_page(): array
+    {
+        $settings = ManifoldEmojiTheme::settings();
+        $map = ManifoldEmojiTheme::map($settings);
+        $sample = implode(' ', array_slice(array_keys($map), 0, 24));
+        $lines = [
+            mf_t('lookTitle'),
+            '',
+            mf_t('lookPack', ['{pack}' => mf_h((string) ($settings['pack'] ?? '')) ?: mf_t('none'), '{n}' => count($map)]),
+            $sample !== '' ? mf_t('lookSample', ['{emoji}' => $sample]) : mf_t('lookEmpty'),
+            '',
+            mf_on(ManifoldEmojiTheme::enabled('buttons', $settings)) . ' ' . mf_t('lookButtons'),
+            mf_on(ManifoldEmojiTheme::enabled('messages', $settings)) . ' ' . mf_t('lookMessages'),
+            mf_on(ManifoldEmojiTheme::enabled('styles', $settings)) . ' ' . mf_t('lookStyles'),
+            '',
+            mf_t('lookPremium'),
+        ];
+        $kb = [
+            [['text' => mf_t('btnImportPack'), 'callback_data' => 'mfe:pack'], ['text' => mf_t('btnImportTelegram'), 'callback_data' => 'mfe:tg']],
+            [['text' => mf_t('btnAddEmoji'), 'callback_data' => 'mfe:one'], ['text' => mf_t('btnClearEmoji'), 'callback_data' => 'mfe:clear']],
+            [['text' => mf_on(ManifoldEmojiTheme::enabled('buttons', $settings)) . ' ' . mf_t('lookButtonsShort'), 'callback_data' => 'mfe:t:buttons'],
+             ['text' => mf_on(ManifoldEmojiTheme::enabled('messages', $settings)) . ' ' . mf_t('lookMessagesShort'), 'callback_data' => 'mfe:t:messages']],
+            [['text' => mf_on(ManifoldEmojiTheme::enabled('styles', $settings)) . ' ' . mf_t('lookStylesShort'), 'callback_data' => 'mfe:t:styles']],
+            [['text' => mf_t('btnClose'), 'callback_data' => 'mf:x']],
+        ];
+        return [implode("\n", $lines), json_encode(['inline_keyboard' => $kb])];
+    }
+}
+
 // --- entry points ----------------------------------------------------------
+
+// Appearance: animated emoji and button colours.
+if ($text !== '' && $text === ($textbotlang['keyboard']['mfAppearance'] ?? null)) {
+    [$t, $m] = mf_look_page();
+    sendmessage($from_id, $t, $m, 'HTML');
+    return true;
+}
+if (in_array($user['step'] ?? '', ['mf_emoji_pack', 'mf_emoji_one'], true)) {
+    global $update;
+    if ($user['step'] === 'mf_emoji_pack') {
+        $r = ManifoldEmojiTheme::importPack((string) $text, false);
+        if (!$r['ok']) {
+            sendmessage($from_id, mf_t('packFailed', ['{msg}' => mf_h($r['msg'])]), $backadmin, 'HTML');
+            return true;
+        }
+        $done = mf_t('packImported', ['{title}' => mf_h($r['title']), '{added}' => $r['added'], '{total}' => $r['total']]);
+    } else {
+        $added = ManifoldEmojiTheme::captureFromMessage($update['message'] ?? []);
+        if (!$added) {
+            sendmessage($from_id, mf_t('noPremiumEmoji'), $backadmin, 'HTML');
+            return true;
+        }
+        $done = mf_t('emojiAdded', ['{emoji}' => implode(' ', array_keys($added))]);
+    }
+    step('home', $from_id);
+    sendmessage($from_id, $done, $keyboardadmin, 'HTML');
+    [$t, $m] = mf_look_page();
+    sendmessage($from_id, $t, $m, 'HTML');
+    return true;
+}
+if (is_string($datain) && strpos($datain, 'mfe:') === 0) {
+    $what = substr($datain, 4);
+    if ($what === 'pack' || $what === 'one') {
+        step($what === 'pack' ? 'mf_emoji_pack' : 'mf_emoji_one', $from_id);
+        sendmessage($from_id, mf_t($what === 'pack' ? 'askPack' : 'askEmoji'), $backadmin, 'HTML');
+        return true;
+    }
+    if ($what === 'tg') {
+        $r = ManifoldEmojiTheme::importTelegramIcons(false);
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id ?? '', 'text' => $r['ok'] ? mf_t('packImportedShort', ['{added}' => $r['added']]) : mf_t('packFailed', ['{msg}' => $r['msg']]), 'show_alert' => !$r['ok']]);
+    } elseif ($what === 'clear') {
+        ManifoldEmojiTheme::saveMap([]);
+        config_set('emoji', 'pack', '');
+    } elseif (preg_match('/^t:(buttons|messages|styles)$/', $what, $mm)) {
+        config_set('emoji', $mm[1], ManifoldEmojiTheme::enabled($mm[1]) ? '0' : '1');
+    }
+    [$t, $m] = mf_look_page();
+    Editmessagetext($from_id, $message_id, $t, $m);
+    return true;
+}
 
 // From the reply keyboards of a Manifold panel and of a product.
 if ($text !== '' && $text === ($textbotlang['keyboard']['mfSalesProfile'] ?? null)) {
