@@ -82,6 +82,21 @@ return [
             'field_app_name' => '📱 App name written in the delivery message',
             'badNumber' => '⛔️ Send a number.',
             'badAccounts' => '⛔️ Send a number from 1 to 20.',
+            'switchPickPanel' => 'First open the panel to move in "Manage panel", then send /tomanifold.',
+            'switchAlready' => 'This panel is already a Manifold panel.',
+            'switchIntro' => '🔀 <b>Moving panel "{panel}" ({type}) to Manifold</b>
+
+Before this, import the users of this panel into Manifold with its import from other panels; Manifold keeps their names and subscription links. After the move, every service of this panel is read and managed from Manifold.',
+            'switchReport' => '🔀 <b>Checking panel "{panel}"</b>
+
+Live services: <b>{total}</b>
+Found in Manifold: <b>{found}</b>
+Not found: <b>{missing}</b>
+
+If every service was found, press the button below.',
+            'switchMissing' => '⚠️ These services are not in Manifold and will show as not found after the move: {list}',
+            'btnSwitch' => '🔀 Move this panel to Manifold',
+            'switchDone' => '✅ Panel "{panel}" is now served from Manifold. Set its sale profile with the button below.',
             'saved' => '✅ Saved.',
             'lookTitle' => '🎨 <b>Bot appearance: animated emoji and button colours</b>',
             'lookPack' => '📦 Emoji pack: <b>{pack}</b> · {n} emoji',
@@ -145,5 +160,11 @@ return [
         'mfSalesProfile' => '🧩 Sale and delivery profile',
         'mfProductProfile' => '🧩 Manifold settings',
         'mfAppearance' => '🎨 Appearance and animated emoji',
+    ],
+    'Admin' => [
+        'report' => [
+            'aboutBot' => "🧩 <b>Manifold Bot</b> · version %s\n\n<blockquote>🔌 Recommended panel: Manifold, every protocol in one panel.</blockquote>\n\n<blockquote>📜 Based on Mirza Bot (AGPL-3.0). The source of this version is behind the button below.</blockquote>",
+            'btnDonate' => '📦 Manifold Bot source',
+        ],
     ],
 ];

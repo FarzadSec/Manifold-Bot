@@ -359,6 +359,92 @@ if (!function_exists('mf_look_page')) {
 
 // --- entry points ----------------------------------------------------------
 
+// Moving an existing panel's services onto Manifold: /tomanifold from that panel's page.
+// Once Manifold has imported the panel's users (same names), the panel row is pointed at
+// Manifold and every service on it is served from there.
+if (trim((string) $text) === '/tomanifold') {
+    $panel = select('marzban_panel', '*', 'name_panel', $user['Processing_value'], 'select');
+    if (!is_array($panel)) {
+        sendmessage($from_id, mf_t('switchPickPanel'), null, 'HTML');
+        return true;
+    }
+    if ($panel['type'] === 'manifold') {
+        sendmessage($from_id, mf_t('switchAlready'), null, 'HTML');
+        return true;
+    }
+    mf_state_set($from_id, ['switch' => $panel['code_panel']]);
+    step('mf_switch_url', $from_id);
+    sendmessage($from_id, mf_t('switchIntro', ['{panel}' => mf_h($panel['name_panel']), '{type}' => mf_h($panel['type'])]) . "\n\n" . mf_t('askUrl'), $backadmin, 'HTML');
+    return true;
+}
+if (in_array($user['step'] ?? '', ['mf_switch_url', 'mf_switch_token'], true)) {
+    $state = mf_state_get($from_id) ?? [];
+    $panel = isset($state['switch']) ? select('marzban_panel', '*', 'code_panel', $state['switch'], 'select') : null;
+    if (!is_array($panel)) {
+        step('home', $from_id);
+        return false;
+    }
+    if ($user['step'] === 'mf_switch_url') {
+        $state['url'] = normalizeManifoldUrl((string) $text);
+        if (!filter_var($state['url'], FILTER_VALIDATE_URL)) {
+            sendmessage($from_id, $textbotlang['Admin']['managepanel']['invalidDomain'] ?? '⛔️', $backadmin, 'HTML');
+            return true;
+        }
+        mf_state_set($from_id, $state);
+        step('mf_switch_token', $from_id);
+        sendmessage($from_id, mf_t('askToken'), $backadmin, 'HTML');
+        return true;
+    }
+    $state['token'] = trim((string) $text);
+    $api = new ManifoldApi(['url_panel' => $state['url'], 'password_panel' => $state['token']]);
+    $probe = $api->inbounds();
+    if (!$probe['ok']) {
+        sendmessage($from_id, sprintf(mf_t('connectFailed'), mf_h($probe['msg'] !== '' ? $probe['msg'] : 'HTTP ' . $probe['status'])), $backadmin, 'HTML');
+        return true;
+    }
+    // Which of this panel's live services Manifold already has.
+    global $pdo;
+    $st = $pdo->prepare("SELECT username FROM invoice WHERE Service_location = ? AND Status IN ('active','end_of_time','end_of_volume','sendedwarn','send_on_hold')");
+    $st->execute([$panel['name_panel']]);
+    $names = $st->fetchAll(PDO::FETCH_COLUMN) ?: [];
+    $found = 0;
+    $missing = [];
+    foreach ($names as $name) {
+        if ($api->exists((string) $name)) {
+            $found++;
+        } else {
+            $missing[] = (string) $name;
+        }
+    }
+    mf_state_set($from_id, $state);
+    step('home', $from_id);
+    $report = mf_t('switchReport', ['{panel}' => mf_h($panel['name_panel']), '{total}' => count($names), '{found}' => $found, '{missing}' => count($missing)]);
+    if ($missing) {
+        $report .= "\n" . mf_t('switchMissing', ['{list}' => mf_h(implode('، ', array_slice($missing, 0, 30))) . (count($missing) > 30 ? ' …' : '')]);
+    }
+    $kb = json_encode(['inline_keyboard' => [
+        [['text' => mf_t('btnSwitch'), 'callback_data' => 'mfs:go:' . $panel['code_panel']]],
+        [['text' => mf_t('btnClose'), 'callback_data' => 'mf:x']],
+    ]]);
+    sendmessage($from_id, $report, $kb, 'HTML');
+    return true;
+}
+if (is_string($datain) && preg_match('/^mfs:go:(\w+)$/', $datain, $mm)) {
+    $state = mf_state_get($from_id) ?? [];
+    $panel = select('marzban_panel', '*', 'code_panel', $mm[1], 'select');
+    if (!is_array($panel) || ($state['switch'] ?? '') !== $mm[1] || empty($state['url']) || empty($state['token'])) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id ?? '', 'text' => mf_t('gone'), 'show_alert' => true]);
+        return true;
+    }
+    update('marzban_panel', 'type', 'manifold', 'code_panel', $panel['code_panel']);
+    update('marzban_panel', 'url_panel', $state['url'], 'code_panel', $panel['code_panel']);
+    update('marzban_panel', 'password_panel', $state['token'], 'code_panel', $panel['code_panel']);
+    update('marzban_panel', 'datelogin', null, 'code_panel', $panel['code_panel']);
+    mf_state_set($from_id, null);
+    Editmessagetext($from_id, $message_id, mf_t('switchDone', ['{panel}' => mf_h($panel['name_panel'])]), json_encode(['inline_keyboard' => [[['text' => mf_t('btnOpenProfile'), 'callback_data' => 'mf:p:pn:' . $panel['code_panel']]]]]));
+    return true;
+}
+
 // Appearance: animated emoji and button colours.
 if ($text !== '' && $text === ($textbotlang['keyboard']['mfAppearance'] ?? null)) {
     [$t, $m] = mf_look_page();

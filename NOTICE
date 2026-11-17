@@ -1,0 +1,14 @@
+Manifold Bot
+Copyright (C) 2026 FarzadSec
+
+Manifold Bot is a fork of Mirza Bot (https://github.com/mahdiMGF2/mirzabot),
+Copyright (C) its authors, released under the GNU Affero General Public License
+version 3. Manifold Bot is distributed under the same license; see LICENSE.
+
+The fork keeps the base project's code and history. Its own work lives mainly in
+manifold/, panels/Api/manifold.php, panels/Drivers/Manifold.php and the
+db/tables/manifold_*.php tables, with small hooks in the base project's files.
+
+Under the AGPL-3.0, people who use a modified copy of this bot over a network
+(for example customers of a VPN service sold through it) are entitled to the
+source code of that copy.

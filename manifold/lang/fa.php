@@ -109,6 +109,21 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
             'field_app_name' => '📱 نام اپلیکیشنی که در پیام تحویل نوشته می‌شود',
             'badNumber' => '⛔️ یک عدد بفرستید.',
             'badAccounts' => '⛔️ عددی بین ۱ تا ۲۰ بفرستید.',
+            'switchPickPanel' => 'اول از «✏️ مدیریت پنل» پنلی را که می‌خواهید به Manifold منتقل شود باز کنید، بعد /tomanifold را بفرستید.',
+            'switchAlready' => 'این پنل همین حالا Manifold است.',
+            'switchIntro' => '🔀 <b>انتقال پنل «{panel}» ({type}) به Manifold</b>
+
+قبل از این کار، کاربران این پنل را با بخش وارد کردن کاربران از پنل‌های دیگر، در Manifold وارد کنید؛ Manifold نام کاربری و لینک اشتراک قبلی را نگه می‌دارد. بعد از انتقال، همه‌ی سرویس‌های این پنل در ربات از Manifold خوانده و مدیریت می‌شوند.',
+            'switchReport' => '🔀 <b>بررسی پنل «{panel}»</b>
+
+سرویس‌های فعال: <b>{total}</b>
+در Manifold پیدا شد: <b>{found}</b>
+پیدا نشد: <b>{missing}</b>
+
+اگر همه پیدا شده‌اند، دکمه‌ی زیر را بزنید.',
+            'switchMissing' => '⚠️ این سرویس‌ها در Manifold نیستند و بعد از انتقال «پیدا نشد» نشان داده می‌شوند: {list}',
+            'btnSwitch' => '🔀 انتقال این پنل به Manifold',
+            'switchDone' => '✅ پنل «{panel}» حالا از Manifold سرویس می‌دهد. سناریوی فروش آن را از دکمه‌ی زیر تنظیم کنید.',
             'saved' => '✅ ذخیره شد.',
             'lookTitle' => '🎨 <b>ظاهر ربات: ایموجی متحرک و رنگ دکمه‌ها</b>',
             'lookPack' => '📦 بسته‌ی ایموجی: <b>{pack}</b> · {n} ایموجی',
@@ -207,5 +222,11 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
         'sendMessageToSupport' => '💬 پیام به پشتیبانی',
         'selectCustomName' => '✍️ انتخاب نام دلخواه',
         'rejoin' => '📢 عضویت دوباره در کانال',
+    ],
+    'Admin' => [
+        'report' => [
+            'aboutBot' => "🧩 <b>Manifold Bot</b> · نسخه‌ی %s\n\n<blockquote>🔌 پنل پیشنهادی: Manifold؛ همه‌ی پروتکل‌ها در یک پنل.</blockquote>\n\n<blockquote>📜 بر پایه‌ی Mirza Bot (مجوز AGPL-3.0). سورس همین نسخه از دکمه‌ی زیر در دسترس است.</blockquote>",
+            'btnDonate' => '📦 سورس Manifold Bot',
+        ],
     ],
 ]);
