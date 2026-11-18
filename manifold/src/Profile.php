@@ -56,6 +56,9 @@ class ManifoldProfile
             'openvpn' => true,   // .ovpn profiles
             'l2tp' => true,      // L2TP/IPsec server, username, password and key
         ],
+        // With several locations one OpenVPN and one WireGuard file is sent, from this app
+        // location (0 = the first), with a button to the panel's page of every location.
+        'primary_location' => 0,
         'app_name' => 'DT Connect',
         // The app's download page, shown as a button under the sign-in QR code; empty, no button.
         'app_url' => '',
@@ -173,6 +176,9 @@ class ManifoldProfile
                     break;
                 case 'accounts':
                     $out[$key] = max(1, min(20, intval($value)));
+                    break;
+                case 'primary_location':
+                    $out[$key] = max(0, intval($value));
                     break;
                 case 'volume_mode':
                     $out[$key] = $value === 'split' ? 'split' : 'each';

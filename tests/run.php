@@ -116,11 +116,13 @@ $text = $steps[2]['text'];
 check('l2tp values mono', strpos($text, "server: <code>vpn.example.com</code>\nusername: <code>u1</code>\npassword: <code>pw1</code>\npsk: <code>K1</code>") !== false, true);
 check('subscription link for the app', strpos($text, '<code>https://sub.example.com/sub/s1</code>') !== false, true);
 check('username', strpos($text, '<code>u1</code>') !== false, true);
-check('one-tap app link', strpos($text, '<a href="https://bot.example.com/manifold/open.php?app=dtconnect&amp;u=') !== false, true);
-check('order: header, l2tp, sub, username, app', (function ($t) {
+$button = json_decode((string) $steps[2]['reply_markup'], true)['inline_keyboard'][0][0] ?? [];
+check('one-tap app button, green', [str_starts_with((string) ($button['url'] ?? ''), 'https://bot.example.com/manifold/open.php?app=dtconnect&u='), $button['style'] ?? null], [true, 'success']);
+check('order: header, l2tp, sub, username', (function ($t) {
     $at = fn($n) => strpos($t, $n);
-    return $at('ready') < $at('L2TP') && $at('L2TP') < $at('sub.example.com') && $at('sub.example.com') < $at('نام کاربری') && $at('نام کاربری') < $at('open.php');
+    return $at('ready') < $at('L2TP') && $at('L2TP') < $at('sub.example.com') && $at('sub.example.com') < $at('نام کاربری');
 })($text), true);
+check('no app text link by default', strpos($text, 'open.php'), false);
 check('no V2Ray in a vpn plan', strpos($text, 'vless://'), false);
 $noApp = ManifoldProfile::DEFAULTS;
 $noApp['deliver']['app'] = false;
@@ -143,7 +145,39 @@ check('open link decodes', (function () {
 })(), ['dtconnect', 'https://s.example.com/sub/a+b', 'u_1']);
 check('no open link without the bot address', ManifoldDelivery::appOpenUrl('https://s/x', 'u', ''), '');
 check('template placeholders', ManifoldTemplates::unknownPlaceholders('username', '{username} {usrname}'), ['{usrname}']);
-check('templates have defaults', array_filter(array_keys(ManifoldTemplates::BLOCKS), fn($b) => ManifoldTemplates::defaultText($b) === ''), []);
+check('templates have defaults', array_values(array_filter(array_keys(ManifoldTemplates::BLOCKS), fn($b) => ManifoldTemplates::defaultText($b) === '')), ['app']);
+
+// --- a multi-location plan: one file per protocol, a button to the panel's page of the rest
+$ovpnAt = fn(string $cc, string $host) => 'openvpn://' . rtrim(strtr(base64_encode("# {$cc}-OVPN-u3\nclient\nremote {$host} 1194\n<auth-user-pass>\nu3\npw3\n</auth-user-pass>\n"), '+/', '-_'), '=');
+$wgAt = fn(string $cc, string $host) => "wireguard://k@{$host}:51820?publickey=p#{$cc}-WG-u3";
+$l2tpAt = fn(string $cc, string $host) => "l2tp://u3:pw3@{$host}?ipsec=1&psk=K3#{$cc}-L2TP-u3";
+$entries = [];
+foreach ([['NL', 'Netherlands', 'nl.example.com', 7, 2], ['DE', 'Germany', 'de.example.com', 5, 1], ['FI', 'Finland', 'fi.example.com', 9, 3]] as [$cc, $name, $host, $id, $order]) {
+    foreach ([$ovpnAt($cc, $host), $wgAt($cc, $host), $l2tpAt($cc, $host)] as $link) {
+        $entries[] = ['link' => $link, 'location' => $name, 'countryCode' => $cc, 'locationId' => $id, 'sortOrder' => $order];
+    }
+}
+$multi = ['email' => 'u3', 'sub_url' => 'https://bot.example.com/sub/inv1', 'panel_sub_url' => 'https://s.example.com:2096/user/abc', 'links' => array_column($entries, 'link'), 'entries' => $entries, 'pages' => true];
+$steps = ManifoldDelivery::compose([$multi], ManifoldProfile::DEFAULTS, $meta);
+check('multi-location: one file per protocol, first location', array_map(fn($s) => $s['type'] . ($s['name'] ?? ''), $steps), ['documentGermany.ovpn', 'documentGermany-WG.conf', 'text']);
+check('file names its location', strpos($steps[0]['caption'], '🇩🇪 Germany') !== false, true);
+$more = json_decode((string) $steps[0]['reply_markup'], true)['inline_keyboard'][0][0];
+check('button to the panel page of the rest', [$more['url'], $more['text']], ['https://s.example.com:2096/user/abc/openvpn', '📥 فایل OpenVPN بقیه‌ی لوکیشن‌ها (2)']);
+check('wireguard page', json_decode((string) $steps[1]['reply_markup'], true)['inline_keyboard'][0][0]['url'], 'https://s.example.com:2096/user/abc/wireguard');
+check('L2TP: every server once, one login', [substr_count($steps[2]['text'], 'username: <code>u3</code>'), strpos($steps[2]['text'], "🇩🇪 Germany <code>de.example.com</code>\n🇳🇱 Netherlands <code>nl.example.com</code>\n🇫🇮 Finland <code>fi.example.com</code>") !== false, substr_count($steps[2]['text'], 'psk: <code>K3</code>')], [1, true, 1]);
+$chosen = ManifoldProfile::DEFAULTS;
+$chosen['primary_location'] = 9;
+check('main file location chosen', ManifoldDelivery::compose([$multi], $chosen, $meta)[0]['name'], 'Finland.ovpn');
+$old = $multi;
+$old['pages'] = false;
+check('older panel without pages: every file', count(array_filter(ManifoldDelivery::compose([$old], ManifoldProfile::DEFAULTS, $meta), fn($s) => $s['type'] === 'document')), 6);
+check('files page keeps the subscription path', ManifoldDelivery::filesPage('https://h.example.com/subs/x?y=1', 'wireguard'), 'https://h.example.com/subs/x/wireguard');
+
+// --- button colours
+check('pay is green', ManifoldEmojiTheme::styleFor(['text' => 'x', 'callback_data' => 'confirmandgetservice']), 'success');
+check('delete is red', ManifoldEmojiTheme::styleFor(['text' => '🗑 حذف']), 'danger');
+check('buy is green', ManifoldEmojiTheme::styleFor(['text' => '<tg-emoji emoji-id="1">🛒</tg-emoji> خرید سرویس']), 'success');
+check('the rest are blue', ManifoldEmojiTheme::styleFor(['text' => '📦 سرویس‌های من']), 'primary');
 
 // --- the DT Connect app: its sign-in link and download page ---------------------------------
 // The app reads dtconnect://login?sub=…&user=… (its QR code, a tapped link, a pasted text).

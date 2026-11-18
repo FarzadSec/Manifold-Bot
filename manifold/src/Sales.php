@@ -92,8 +92,59 @@ final class ManifoldSales
         }
         $u = rtrim(strtr(base64_encode($subUrl), '+/', '-_'), '=');
         return json_encode(['inline_keyboard' => [[
-            ['text' => ManifoldGrowth::t('btnHapp'), 'url' => 'https://' . $domainhosts . '/manifold/open.php?app=happ&u=' . $u],
+            ['text' => ManifoldGrowth::t('btnHapp'), 'url' => 'https://' . $domainhosts . '/manifold/open.php?app=happ&u=' . $u, 'style' => 'primary'],
         ]]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    /**
+     * What a Manifold plan gives, for its pre-invoice: locations, protocol families and
+     * simultaneous users, each line after a newline; '' for other panels.
+     */
+    public static function planSummary($panel, $product): string
+    {
+        global $textbotlang;
+        if (!is_array($panel) || ($panel['type'] ?? '') !== 'manifold' || !is_array($product)) {
+            return '';
+        }
+        $t = $textbotlang['manifold']['plan'] ?? [];
+        $profile = ManifoldProfile::effective($panel, $product);
+        $api = new ManifoldApi($panel);
+        $inbounds = $api->inbounds();
+        if (!$inbounds['ok'] || !is_array($inbounds['obj'])) {
+            return '';
+        }
+        $r = $api->locations();
+        $locations = $r['ok'] && is_array($r['obj']) ? $r['obj'] : [];
+        $ids = ManifoldProfile::resolveInbounds($profile, $inbounds['obj'], $locations);
+        if (!$ids) {
+            return '';
+        }
+        $places = [];
+        foreach ($locations as $loc) {
+            if (array_intersect(array_map('intval', (array) ($loc['inboundIds'] ?? [])), $ids)) {
+                $places[] = ['flag' => ManifoldDelivery::flag((string) ($loc['countryCode'] ?? '')), 'name' => (string) ($loc['name'] ?? ''), 'order' => intval($loc['sortOrder'] ?? 0)];
+            }
+        }
+        usort($places, fn($a, $b) => $a['order'] <=> $b['order']);
+        $lines = [];
+        if ($places) {
+            $shown = count($places) <= 4
+                ? implode('، ', array_map(fn($p) => trim($p['flag'] . ' ' . htmlspecialchars($p['name'], ENT_NOQUOTES, 'UTF-8')), $places))
+                : implode(' ', array_filter(array_column($places, 'flag'))) . ' ' . strtr((string) ($t['count'] ?? '({n})'), ['{n}' => count($places)]);
+            $lines[] = strtr((string) ($t['locations'] ?? '🌍 {v}'), ['{v}' => $shown]);
+        }
+        $kinds = [];
+        foreach (ManifoldProfile::countByKind($ids, $inbounds['obj']) as $kind => $n) {
+            if ($n > 0) {
+                $kinds[] = ['xray' => 'V2Ray', 'wireguard' => 'WireGuard', 'openvpn' => 'OpenVPN', 'l2tp' => 'L2TP'][$kind];
+            }
+        }
+        if ($kinds) {
+            $lines[] = strtr((string) ($t['protocols'] ?? '🔌 {v}'), ['{v}' => implode(' · ', $kinds)]);
+        }
+        $users = intval($profile['user_limit'] ?? 0) ?: intval($profile['ip_limit'] ?? 0);
+        $lines[] = strtr((string) ($t['users'] ?? '👥 {v}'), ['{v}' => $users > 0 ? (string) $users : (string) ($t['unlimited'] ?? '∞')]);
+        return "\n" . implode("\n", $lines);
     }
 
     private static function num(float $n): string

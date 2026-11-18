@@ -132,23 +132,38 @@ class ManifoldEmojiTheme
         return implode('', $pieces);
     }
 
-    /** Button colours by what a button does (Bot API "style"). */
-    private static function styleFor(array $button): ?string
+    /** Leading emoji that say what a button does, for its colour. */
+    private const SUCCESS_EMOJI = ['✅', '💳', '💰', '🛒', '🛍', '♻', '📲', '📥', '⬇', '🎁', '➕', '🔐'];
+    private const DANGER_EMOJI = ['❌', '🗑', '✖', '⛔', '🚫', '🔴', '⭕', '🛑', '❎'];
+
+    /**
+     * Button colours by what a button does (Bot API 9.4 "style", inline and reply
+     * keyboards alike): pay, confirm, buy, renew and the app green; delete and cancel red;
+     * everything else blue.
+     */
+    public static function styleFor(array $button): string
     {
         $data = (string) ($button['callback_data'] ?? '');
-        if ($data === '') {
-            return null;
+        if ($data !== '') {
+            if (preg_match('/^(confirmandgetservice|confirmandgetserviceDiscount|Confirm_pay_|confirmpay|startaction|confirmserivces-|confirmextend|confirmbuy|paywallet|getconfirm)/i', $data)) {
+                return 'success';
+            }
+            if (preg_match('/^(removeserviceuser_|confirmremoveservices-|removeauto-|reject_pay_|removefull-|removeservice-|confirmremove|deleteuser|cancelbuy)/i', $data)) {
+                return 'danger';
+            }
         }
-        if (preg_match('/^(confirmandgetservice|confirmandgetserviceDiscount|Confirm_pay_|confirmpay|startaction|confirmserivces-|confirmextend|confirmbuy|paywallet|getconfirm)/i', $data)) {
-            return 'success';
+        $text = trim((string) preg_replace('#</?tg-emoji[^>]*>#u', '', (string) ($button['text'] ?? '')));
+        foreach (self::DANGER_EMOJI as $emoji) {
+            if (str_starts_with($text, $emoji)) {
+                return 'danger';
+            }
         }
-        if (preg_match('/^(removeserviceuser_|confirmremoveservices-|removeauto-|reject_pay_|removefull-|removeservice-|confirmremove|deleteuser|cancelbuy)/i', $data)) {
-            return 'danger';
+        foreach (self::SUCCESS_EMOJI as $emoji) {
+            if (str_starts_with($text, $emoji)) {
+                return 'success';
+            }
         }
-        if (preg_match('/^(buy|prodcutservice_|location_|extendbtn|extend_|account|usertestbtn)$|^(prodcutservice_|location_|extend_)/i', $data)) {
-            return 'primary';
-        }
-        return null;
+        return 'primary';
     }
 
     private static function themeMarkup(string $markupJson, array $map, bool $styles): string
@@ -183,12 +198,9 @@ class ManifoldEmojiTheme
                             }
                         }
                     }
-                    if ($styles && $kind === 'inline_keyboard' && !isset($button['style'])) {
-                        $style = self::styleFor($button);
-                        if ($style !== null) {
-                            $markup[$kind][$r][$c]['style'] = $style;
-                            $changed = true;
-                        }
+                    if ($styles && !isset($button['style'])) {
+                        $markup[$kind][$r][$c]['style'] = self::styleFor($button);
+                        $changed = true;
                     }
                 }
             }
@@ -196,7 +208,7 @@ class ManifoldEmojiTheme
         if (!$changed) {
             return $markupJson;
         }
-        $encoded = json_encode($markup, JSON_UNESCAPED_UNICODE);
+        $encoded = json_encode($markup, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         return $encoded === false ? $markupJson : $encoded;
     }
 

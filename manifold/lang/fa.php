@@ -47,6 +47,11 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
             'allProtocols' => 'همه‌ی پروتکل‌ها',
             'btnOnlyVpn' => '🔐 فقط OpenVPN · L2TP · WireGuard',
             'btnOnlyXray' => '🌐 فقط V2Ray',
+            'linePrimary' => '📄 فایل OpenVPN/WireGuard پلن چندلوکیشنی: {v}',
+            'primaryFirst' => 'اولین لوکیشن',
+            'btnPrimary' => '📄 لوکیشن فایل اصلی',
+            'pickPrimary' => '📄 <b>لوکیشن فایل اصلی</b>
+وقتی پلن چند لوکیشن دارد، فایل OpenVPN و WireGuard همین لوکیشن فرستاده می‌شود و زیرش دکمه‌ای برای دانلود فایل بقیه‌ی لوکیشن‌ها از صفحه‌ی پنل می‌آید.',
             'btnTemplates' => '📝 قالب پیام تحویل (متن‌ها)',
             'resolvedNone' => '⚠️ هیچ اینباند فعالی با این انتخاب جور نیست؛ خرید ناموفق می‌شود.',
             'panelError' => '⚠️ پنل جواب نداد: <code>{msg}</code>',
@@ -220,16 +225,25 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
         // The delivery's blocks. Each is a template the admin edits from the bot
         // (sale scenario → 📝 delivery templates); values such as {username} arrive in
         // <code>, so a tap copies them.
+        // A Manifold plan in its pre-invoice.
+        'plan' => [
+            'locations' => '🌍 لوکیشن‌ها: {v}',
+            'count' => '({n} لوکیشن)',
+            'protocols' => '🔌 پروتکل‌ها: {v}',
+            'users' => '👥 کاربر همزمان: {v}',
+            'unlimited' => 'نامحدود',
+        ],
         'templates' => [
             'lang' => 'fa',
             'defaults' => [
                 'header' => '{title}
 <b>{product}</b> · ⏳ {days} · 📦 {volume}',
                 'account' => '👥 <b>کاربر {n} از {count}</b>',
-                'openvpn' => '🔒 <b>OpenVPN</b>
+                'openvpn' => '🔒 <b>OpenVPN</b> {location}
 username: {username}
 password: {password}',
-                'wireguard' => '🛡 <b>WireGuard</b>',
+                'wireguard' => '🛡 <b>WireGuard</b> {location}',
+                'more' => '📥 فایل {protocol} بقیه‌ی لوکیشن‌ها ({count})',
                 'wireguard_qr' => '🛡 <b>WireGuard</b> · QR',
                 'l2tp' => '🔐 <b>L2TP</b>
 server: {server}
@@ -243,7 +257,9 @@ password: {password}',
                 'sub' => '🔗 <b>لینک اشتراک</b>
 {url}',
                 'username' => '👤 <b>نام کاربری:</b> {username}',
-                'app' => '📲 <a href="{link}">ورود خودکار به {app}</a>',
+                'app_button' => '📲 ورود خودکار به {app}',
+                // The sign-in is the button above; a text link here would repeat it.
+                'app' => '',
                 'app_qr' => '📲 QR ورود به {app} · {username}',
                 'links' => '🧷 <b>کانفیگ‌ها</b>
 {links}',
@@ -252,7 +268,7 @@ password: {password}',
             'intro' => 'پیام تحویل از این بخش‌ها ساخته می‌شود. هر بخش را بزنید تا متن، جای‌گذارها و نمونه‌اش را ببینید و عوضش کنید.
 ✍️ تغییر داده‌شده · 🚫 خالی (نمایش داده نمی‌شود)
 
-ترتیب: فایل OpenVPN، فایل WireGuard، بعد یک پیام با سرتیتر، L2TP، لینک اشتراک، نام کاربری و لینک ورود به اپ.
+ترتیب: فایل OpenVPN، فایل WireGuard (در پلن چندلوکیشنی فقط یک لوکیشن، با دکمه‌ی بقیه)، بعد یک پیام با سرتیتر، L2TP، لینک اشتراک و نام کاربری، و زیرش دکمه‌ی ورود به اپ.
 روشن/خاموش کردن هر بخش برای هر پنل یا محصول در «سناریوی فروش» است. این قالب‌ها برای همه‌ی پنل‌ها یکی است.',
             'block_header' => 'سرتیتر',
             'block_account' => 'شماره‌ی کاربر',
@@ -263,19 +279,23 @@ password: {password}',
             'block_l2tp_noipsec' => 'L2TP بدون IPsec',
             'block_sub' => 'لینک اشتراک',
             'block_username' => 'نام کاربری',
-            'block_app' => 'لینک ورود به اپ',
+            'block_more' => 'دکمه‌ی لوکیشن‌های دیگر',
+            'block_app_button' => 'دکمه‌ی ورود به اپ',
+            'block_app' => 'لینک متنی ورود به اپ',
             'block_app_qr' => 'زیر QR ورود به اپ',
             'block_links' => 'کانفیگ‌های V2Ray',
             'help_header' => 'خط اول پیام. {title} همان «سرویس شما آماده است» / «تمدید شد» / … است.',
             'help_account' => 'فقط در پلن چندکاربره، بالای پیام هر کاربر.',
-            'help_openvpn' => 'زیر هر فایل .ovpn.',
-            'help_wireguard' => 'زیر هر فایل .conf.',
+            'help_openvpn' => 'زیر فایل .ovpn. {location} نام لوکیشن با پرچم است (مثل «· 🇩🇪 Germany»).',
+            'help_wireguard' => 'زیر فایل .conf. {location} نام لوکیشن با پرچم است.',
+            'help_more' => 'متن دکمه‌ی زیر فایل، وقتی پلن چند لوکیشن دارد؛ صفحه‌ی همه‌ی لوکیشن‌ها را در پنل باز می‌کند. فقط متن ساده.',
+            'help_app_button' => 'متن دکمه‌ی سبز زیر پیام که با یک بار زدن اپ را باز و وارد می‌کند. فقط متن ساده؛ خالی یعنی بدون دکمه.',
             'help_wireguard_qr' => 'زیر QR هر کانفیگ وایرگارد (اگر «QR وایرگارد» روشن باشد).',
             'help_l2tp' => 'برای هر سرور L2TP که کلید IPsec دارد.',
             'help_l2tp_noipsec' => 'برای سرور L2TP بدون IPsec.',
             'help_sub' => 'لینک اشتراک؛ در پلن بدون V2Ray فقط برای ورود به اپ نشان داده می‌شود.',
             'help_username' => 'نام کاربری اکانت.',
-            'help_app' => '{link} آدرسی است که با یک بار زدن، اپ را باز و وارد می‌کند. {signin} همان لینک dtconnect:// برای کپی است.',
+            'help_app' => 'لینک متنی داخل پیام (پیش‌فرض خالی، چون دکمه‌ی ورود هست). {link} آدرسی است که اپ را باز و وارد می‌کند. {signin} لینک dtconnect:// برای کپی است.',
             'help_app_qr' => 'زیر QR ورود به اپ (اگر «QR ورود به اپ» روشن باشد).',
             'help_links' => 'لیست کانفیگ‌های V2Ray (اگر «کانفیگ‌های V2Ray» روشن باشد).',
             'customMark' => ' ✍️',

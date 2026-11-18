@@ -159,14 +159,27 @@ Examples:
 After a purchase (or a test account, a renewal, a link change, a location change, or
 "📥 Get configs"), for each account:
 
-1. its OpenVPN `.ovpn` files, each with `username` and `password` under it;
-2. its WireGuard `.conf` files (and, if chosen, a QR code for the phone app), rendered the
+1. its OpenVPN `.ovpn` file, with `username` and `password` under it;
+2. its WireGuard `.conf` file (and, if chosen, a QR code for the phone app), rendered the
    same way as Manifold's own config pack;
 3. one message: a header (plan, duration, volume; first account only), L2TP/IPsec
    `server`, `username`, `password` and `psk`, the subscription link and the username in
-   monospace (a tap copies them), and **Sign in to DT Connect automatically**: an https
-   link to the bot's `manifold/open.php`, which hands `dtconnect://login?sub=…&user=…` to the
-   app, since Telegram only makes http(s) links clickable.
+   monospace (a tap copies them), and under it the green button **Sign in to DT Connect
+   automatically**: an https link to the bot's `manifold/open.php`, which hands
+   `dtconnect://login?sub=…&user=…` to the app, since Telegram only makes http(s) links
+   clickable.
+
+A plan with several locations (Manifold 0.21+) sends one OpenVPN and one WireGuard file,
+from the location set as **📄 Main file location** (default: the first), named after it
+(`Germany.ovpn`, `Germany-WG.conf`), with a button under each file to the panel's page of
+every location: `<subscription link>/openvpn` and `<subscription link>/wireguard`. L2TP
+lists every location's server once, with one login. An older panel without those pages
+gets every file, as before.
+
+The pre-invoice of a Manifold plan lists its locations, protocol families and
+simultaneous users. Every button the bot shows, inline and reply keyboard, is coloured
+by what it does (Bot API 9.4 `style`): pay, confirm, buy, renew and the app green; delete
+and cancel red; the rest blue. The switch is in **🎨 Appearance**.
 
 Optional, from the sale profile: the subscription QR code (it then carries the message as
 its caption), the app sign-in QR code, the V2Ray links as text, WireGuard QR codes. The

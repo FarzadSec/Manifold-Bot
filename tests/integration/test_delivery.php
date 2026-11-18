@@ -26,6 +26,25 @@ function delivery_text(array $calls, int $uid): string
     return (string) ($after['params']['text'] ?? '');
 }
 
+function mb_buttons_raw(array $calls, int $chat): array
+{
+    $out = [];
+    foreach ($calls as $c) {
+        if ((string) ($c['params']['chat_id'] ?? '') !== (string) $chat) {
+            continue;
+        }
+        $m = json_decode((string) ($c['params']['reply_markup'] ?? ''), true);
+        foreach (['inline_keyboard', 'keyboard'] as $k) {
+            foreach ((array) ($m[$k] ?? []) as $row) {
+                foreach ((array) $row as $b) {
+                    $out[] = $b;
+                }
+            }
+        }
+    }
+    return $out;
+}
+
 function buy_calls(int $uid, string $code): array
 {
     mb_text($uid, '/start');
@@ -39,7 +58,7 @@ function buy_calls(int $uid, string $code): array
 $code = mb_add_product('Manifold DE', 'VPN only');
 $pid = mb_one('SELECT id FROM product WHERE code_product = ?', [$code]);
 $c = mb_cb($a, "mf:p:pr:$pid.$cp");
-mb_check('product page shows the families', mb_has_button($c, "mf:k:pr:$pid.$cp:xray", $a) && mb_contains(mb_texts($c, $a), 'OpenVPN 1'), implode("\n", mb_texts($c, $a)));
+mb_check('product page shows the families', mb_has_button($c, "mf:k:pr:$pid.$cp:xray", $a) && mb_contains(mb_texts($c, $a), 'OpenVPN 2'), implode("\n", mb_texts($c, $a)));
 $c = mb_cb($a, "mf:k:pr:$pid.$cp:xray");
 $own = json_decode((string) mb_one("SELECT settings FROM manifold_profile WHERE scope = 'product' AND ref = ?", [$code]), true);
 mb_check('V2Ray left out of the plan', ($own['protocols'] ?? null) === ['wireguard', 'openvpn', 'l2tp', 'amneziawg'], json_encode($own));
@@ -49,10 +68,27 @@ $u = 3001;
 $c = buy_calls($u, $code);
 $inv = mb_q('SELECT * FROM invoice WHERE id_user = ?', [$u]);
 $client = mb_mf_client((string) ($inv[0]['username'] ?? ''));
-mb_check('account only on VPN inbounds', ($client['inboundIds'] ?? null) === [2, 4, 5], json_encode($client));
+mb_check('account only on VPN inbounds', ($client['inboundIds'] ?? null) === [2, 4, 5, 6, 7], json_encode($client));
 $text = delivery_text($c, $u);
 mb_check('no V2Ray delivered', $text !== '' && !str_contains($text, 'vless://'), $text);
-mb_check('L2TP, subscription for the app, username, app link', str_contains($text, 'psk: <code>') && str_contains($text, 'sub.example.com/sub/') && str_contains($text, 'app=dtconnect'), $text);
+mb_check('L2TP, subscription for the app, username', str_contains($text, 'psk: <code>') && str_contains($text, 'sub.example.com/sub/') && str_contains($text, '<code>' . $inv[0]['username'] . '</code>'), $text);
+mb_check('app sign-in button', mb_has_button($c, 'https://127.0.0.1', $u) && in_array('📲 ورود خودکار به DT Connect', array_column(mb_buttons($c, $u), 'text'), true));
+$docs = array_values(array_filter($c, fn($x) => strtolower($x['method']) === 'senddocument'));
+mb_check('one file per protocol with two locations', count($docs) === 2, json_encode(array_column(array_column($docs, 'params'), 'caption'), JSON_UNESCAPED_UNICODE));
+
+// The pre-invoice says what the plan gives.
+mb_text(3009, '/start');
+mb_q('UPDATE user SET Balance = 1000000 WHERE id = 3009');
+mb_cb(3009, 'buy');
+$c = mb_cb(3009, 'prodcutservice_' . $code);
+mb_check('pre-invoice lists locations and protocols', mb_contains(mb_texts($c, 3009), '🇩🇪 Germany، 🇳🇱 Netherlands') && mb_contains(mb_texts($c, 3009), 'WireGuard · OpenVPN · L2TP') && !mb_contains(mb_texts($c, 3009), 'V2Ray'), implode("\n", mb_texts($c, 3009)));
+mb_check('no empty note line', !mb_contains(mb_texts($c, 3009), 'توضیحات'));
+
+// An older panel without the per-location pages: every file is sent.
+touch(mb_mf_state() . '.old');
+$c = buy_calls(3010, $code);
+mb_check('older panel: all files', count(array_filter($c, fn($x) => strtolower($x['method']) === 'senddocument')) === 4);
+unlink(mb_mf_state() . '.old');
 
 // 2. The admin rewrites one block and hides another.
 $c = mb_cb($a, 'mft:home');
@@ -73,6 +109,7 @@ mb_cb($a, 'mft:d:sub');
 mb_check('back to default', mb_one("SELECT value FROM config WHERE scope = 'mftpl' AND name = 'fa.sub'") === null);
 $c = mb_cb($a, 'mft:s');
 mb_check('sample delivery', count(array_filter($c, fn($x) => strtolower($x['method']) === 'senddocument')) === 2);
+mb_check('buttons are coloured', !array_filter(mb_buttons_raw($c, $a), fn($b) => !isset($b['style'])), json_encode(mb_buttons_raw($c, $a), JSON_UNESCAPED_UNICODE));
 
 // 3. A new product on Manifold: the limits are asked right after its volume and time.
 mb_text($a, $fa['keyboard']['addProduct']);

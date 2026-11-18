@@ -173,6 +173,13 @@ if (!function_exists('mf_t')) {
         $lines[] = mf_t('lineDevice', ['{v}' => mf_limit($p['device_limit'])]);
         $lines[] = mf_t('lineSpeed', ['{v}' => mf_limit($p['speed_limit'], ' Mbps')]);
         $lines[] = mf_t('lineGroup', ['{v}' => $p['group'] !== '' ? mf_h($p['group']) : mf_t('none')]);
+        $primaryName = mf_t('primaryFirst');
+        foreach ($live['locations'] as $loc) {
+            if (intval($loc['id']) === intval($p['primary_location'])) {
+                $primaryName = mf_h(trim(mf_flag((string) ($loc['countryCode'] ?? '')) . ' ' . $loc['name']));
+            }
+        }
+        $lines[] = mf_t('linePrimary', ['{v}' => $primaryName]);
         $lines[] = mf_t('lineApp', ['{v}' => $p['app_name'] !== '' ? mf_h($p['app_name']) : mf_t('none')]);
         $lines[] = mf_t('lineAppUrl', ['{v}' => $p['app_url'] !== '' ? mf_h($p['app_url']) : mf_t('none')]);
         $lines[] = '';
@@ -211,7 +218,7 @@ if (!function_exists('mf_t')) {
             ['text' => mf_t('btnSpeed', ['{v}' => $p['speed_limit']]), 'callback_data' => $cb('n', 'speed_limit')],
         ];
         $kb[] = [['text' => mf_t('btnGroup'), 'callback_data' => $cb('s', 'group')], ['text' => mf_t('btnApp'), 'callback_data' => $cb('s', 'app_name')]];
-        $kb[] = [['text' => mf_t('btnAppUrl'), 'callback_data' => $cb('s', 'app_url')]];
+        $kb[] = [['text' => mf_t('btnAppUrl'), 'callback_data' => $cb('s', 'app_url')], ['text' => mf_t('btnPrimary'), 'callback_data' => $cb('plp')]];
         $row = [];
         foreach (ManifoldProfile::DELIVERABLES as $k) {
             $row[] = ['text' => mf_on(!empty($d[$k])) . ' ' . mf_t('deliver_' . $k), 'callback_data' => $cb('d', $k)];
@@ -258,6 +265,14 @@ if (!function_exists('mf_t')) {
             }
             if (!$live['locations']) {
                 $text .= "\n\n" . mf_t('noLocations');
+            }
+        } elseif ($kind === 'plp') {
+            $text = mf_t('pickPrimary');
+            $kb[] = [['text' => mf_on(intval($p['primary_location']) === 0) . ' ' . mf_t('primaryFirst'), 'callback_data' => "mf:pls:$sc:$ref:0"]];
+            foreach ($live['locations'] as $loc) {
+                $id = intval($loc['id']);
+                $label = trim(mf_flag((string) ($loc['countryCode'] ?? '')) . ' ' . $loc['name'] . ($loc['city'] ? ' · ' . $loc['city'] : ''));
+                $kb[] = [['text' => mf_on(intval($p['primary_location']) === $id) . ' ' . $label, 'callback_data' => "mf:pls:$sc:$ref:$id"]];
             }
         } elseif ($kind === 'pro') {
             $text = mf_t('pickProtocols');
@@ -447,6 +462,8 @@ if (!function_exists('mf_tpl_page')) {
             '{username}' => '<code>demo_1234</code>',
             '{password}' => '<code>X7pQ2mLk9sTa4vBn</code>',
             '{remark}' => 'DE-demo_1234',
+            '{location}' => '· 🇩🇪 Germany',
+            '{protocol}' => 'OpenVPN',
             '{server}' => '<code>de.example.com</code>',
             '{psk}' => '<code>SharedKey123</code>',
             '{url}' => '<code>https://sub.example.com/sub/8990d3b8af2e41dc</code>',
@@ -988,6 +1005,7 @@ switch ($action) {
     case 'loc':
     case 'pro':
     case 'inb':
+    case 'plp':
         [$t, $m] = mf_picker($ctx, $action);
         Editmessagetext($from_id, $message_id, $t, $m);
         return true;
@@ -1021,6 +1039,10 @@ switch ($action) {
         }
         $own['protocols'] = $list;
         $changed = $action === 'k' ? 'page' : 'pro';
+        break;
+    case 'pls':
+        $own['primary_location'] = max(0, intval($arg));
+        $changed = 'page';
         break;
     case 'po':
         $own['protocols'] = ManifoldProfile::onlyKinds($arg === 'xray' ? ['xray'] : ['wireguard', 'openvpn', 'l2tp']);

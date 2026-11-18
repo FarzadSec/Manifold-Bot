@@ -86,15 +86,83 @@ class ManifoldDelivery
                 ManifoldBundle::setSubscription((string) $panel['code_panel'], $account['email'], $account['sub_id'], $subUrl);
             }
             $links = [];
+            $entries = [];
+            $pages = false;
             if (!empty($account['sub_id'])) {
-                $r = $api->subLinks($account['sub_id']);
-                if ($r['ok'] && is_array($r['obj'])) {
-                    $links = array_values(array_filter($r['obj'], 'is_string'));
+                // A panel that tells each link's location also serves the per-location pages.
+                $e = $api->subEntries($account['sub_id']);
+                if ($e['ok']) {
+                    $entries = $e['entries'];
+                    $links = array_column($entries, 'link');
+                    $pages = true;
+                } else {
+                    $r = $api->subLinks($account['sub_id']);
+                    if ($r['ok'] && is_array($r['obj'])) {
+                        $links = array_values(array_filter($r['obj'], 'is_string'));
+                    }
                 }
             }
-            $out[] = ['email' => $account['email'], 'sub_url' => $subUrl, 'links' => $links];
+            $out[] = ['email' => $account['email'], 'sub_url' => $subUrl, 'panel_sub_url' => $subUrl, 'links' => $links, 'entries' => $entries, 'pages' => $pages];
         }
         return $out;
+    }
+
+    /** An app location's flag, from its two-letter country code. */
+    public static function flag(string $cc): string
+    {
+        $cc = strtoupper(trim($cc));
+        if (!preg_match('/^[A-Z]{2}$/', $cc)) {
+            return '';
+        }
+        return mb_chr(0x1F1E6 + ord($cc[0]) - 65) . mb_chr(0x1F1E6 + ord($cc[1]) - 65);
+    }
+
+    /** "🇩🇪 Germany", or '' for a link in no location. */
+    public static function placeName(array $entry): string
+    {
+        $name = trim((string) ($entry['location'] ?? ''));
+        if ($name === '') {
+            return '';
+        }
+        return trim(self::flag((string) ($entry['countryCode'] ?? '')) . ' ' . $name);
+    }
+
+    /**
+     * An account's links of one kind with their locations, in the panel's location order
+     * (links in no location last); $primary (an app location id) first when it has one.
+     *
+     * @return array<int, array{link: string, location: string, countryCode: string, locationId: int, sortOrder: int}>
+     */
+    public static function linksOfKind(array $account, string $kind, int $primary = 0): array
+    {
+        $entries = $account['entries'] ?? [];
+        if (!$entries) {
+            $entries = array_map(fn($l) => ['link' => $l, 'location' => '', 'countryCode' => '', 'locationId' => 0, 'sortOrder' => 0], $account['links'] ?? []);
+        }
+        $out = [];
+        foreach (array_values($entries) as $i => $entry) {
+            if (is_string($entry['link'] ?? null) && ManifoldLinks::kind($entry['link']) === $kind) {
+                $entry['i'] = $i;
+                $out[] = $entry;
+            }
+        }
+        usort($out, function ($a, $b) use ($primary) {
+            $rank = fn($e) => [
+                $primary > 0 && intval($e['locationId'] ?? 0) === $primary ? 0 : 1,
+                intval($e['locationId'] ?? 0) > 0 ? 0 : 1,
+                intval($e['sortOrder'] ?? 0),
+                $e['i'],
+            ];
+            return $rank($a) <=> $rank($b);
+        });
+        return $out;
+    }
+
+    /** The panel's page with every location's files: <subscription>/openvpn or /wireguard. */
+    public static function filesPage(string $subUrl, string $kind): string
+    {
+        $base = rtrim((string) preg_replace('/[?#].*$/', '', $subUrl), '/');
+        return preg_match('~^https?://~i', $base) ? $base . '/' . $kind : '';
     }
 
     /**
@@ -152,44 +220,54 @@ class ManifoldDelivery
             $email = (string) $account['email'];
             $subUrl = (string) ($account['sub_url'] ?? '');
 
-            // 1. Files: OpenVPN (with its login under it), then WireGuard. The panel names a
-            // link "<inbound>-<account>", so file names already tell the accounts apart.
-            if (!empty($deliver['openvpn'])) {
-                $used = [];
-                foreach ($grouped[ManifoldLinks::KIND_OPENVPN] as $link) {
-                    $ovpn = ManifoldLinks::openvpnProfile($link);
-                    if ($ovpn === null) {
-                        continue;
+            // 1. Files: OpenVPN (with its login under it), then WireGuard. With several
+            // locations only the first location's file is sent, with a button to the panel's
+            // page of every location's file; an older panel without that page sends them all.
+            $primary = intval($profile['primary_location'] ?? 0);
+            $pageBase = (string) ($account['panel_sub_url'] ?? $subUrl);
+            foreach ([ManifoldLinks::KIND_OPENVPN, ManifoldLinks::KIND_WIREGUARD] as $kind) {
+                if (empty($deliver[$kind])) {
+                    continue;
+                }
+                $files = [];
+                foreach (self::linksOfKind($account, $kind, $primary) as $entry) {
+                    $file = $kind === ManifoldLinks::KIND_OPENVPN ? ManifoldLinks::openvpnProfile($entry['link']) : ManifoldLinks::wireguardConf($entry['link']);
+                    if ($file !== null) {
+                        $files[] = [$entry, $file];
                     }
-                    $user = $ovpn['username'] !== '' ? $ovpn['username'] : $email;
-                    $pass = $ovpn['password'] !== '' ? $ovpn['password'] : (string) ($account['password'] ?? '');
-                    $steps[] = [
-                        'type' => 'document',
-                        'name' => self::uniqueName($used, ManifoldLinks::fileName($ovpn['remark'], 'openvpn'), '.ovpn'),
-                        'body' => $ovpn['profile'],
-                        'caption' => ManifoldTemplates::render('openvpn', [
+                }
+                $total = count($files);
+                $page = !empty($account['pages']) && $total > 1 ? self::filesPage($pageBase, $kind) : '';
+                if ($page !== '') {
+                    $files = array_slice($files, 0, 1);
+                }
+                $used = [];
+                foreach ($files as [$entry, $file]) {
+                    $place = self::placeName($entry);
+                    $where = $place !== '' ? '· ' . self::plain($place) : '';
+                    // A location's name makes the file's name; the panel's remark otherwise.
+                    $base = $place !== '' ? ManifoldLinks::fileName((string) $entry['location'], $kind) . ($kind === ManifoldLinks::KIND_WIREGUARD ? '-WG' : '') : ManifoldLinks::fileName($file['remark'], $kind);
+                    $markup = null;
+                    if ($page !== '') {
+                        $label = ManifoldTemplates::render('more', ['{protocol}' => $kind === ManifoldLinks::KIND_OPENVPN ? 'OpenVPN' : 'WireGuard', '{count}' => (string) ($total - 1)]);
+                        $markup = json_encode(['inline_keyboard' => [[['text' => $label !== '' ? strip_tags($label) : '📥', 'url' => $page, 'style' => 'primary']]]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                    }
+                    if ($kind === ManifoldLinks::KIND_OPENVPN) {
+                        $user = $file['username'] !== '' ? $file['username'] : $email;
+                        $pass = $file['password'] !== '' ? $file['password'] : (string) ($account['password'] ?? '');
+                        $caption = ManifoldTemplates::render('openvpn', [
+                            '{location}' => $where,
                             '{username}' => self::code($user),
                             '{password}' => $pass !== '' ? self::code($pass) : '—',
-                            '{remark}' => self::plain($ovpn['remark']),
-                        ]),
-                    ];
-                }
-            }
-            if (!empty($deliver['wireguard'])) {
-                $used = [];
-                foreach ($grouped[ManifoldLinks::KIND_WIREGUARD] as $link) {
-                    $wg = ManifoldLinks::wireguardConf($link);
-                    if ($wg === null) {
+                            '{remark}' => self::plain($file['remark']),
+                        ]);
+                        $steps[] = ['type' => 'document', 'name' => self::uniqueName($used, $base, '.ovpn'), 'body' => $file['profile'], 'caption' => $caption, 'reply_markup' => $markup];
                         continue;
                     }
-                    $steps[] = [
-                        'type' => 'document',
-                        'name' => self::uniqueName($used, ManifoldLinks::fileName($wg['remark'], 'wireguard'), '.conf'),
-                        'body' => $wg['conf'],
-                        'caption' => ManifoldTemplates::render('wireguard', ['{remark}' => self::plain($wg['remark'])]),
-                    ];
+                    $caption = ManifoldTemplates::render('wireguard', ['{location}' => $where, '{remark}' => self::plain($file['remark'])]);
+                    $steps[] = ['type' => 'document', 'name' => self::uniqueName($used, $base, '.conf'), 'body' => $file['conf'], 'caption' => $caption, 'reply_markup' => $markup];
                     if (!empty($deliver['wg_qr'])) {
-                        $steps[] = ['type' => 'qr', 'content' => $wg['conf'], 'caption' => ManifoldTemplates::render('wireguard_qr', ['{remark}' => self::plain($wg['remark'])]), 'background' => false];
+                        $steps[] = ['type' => 'qr', 'content' => $file['conf'], 'caption' => ManifoldTemplates::render('wireguard_qr', ['{remark}' => self::plain($place !== '' ? $place : $file['remark'])]), 'background' => false];
                     }
                 }
             }
@@ -209,17 +287,34 @@ class ManifoldDelivery
                 $blocks[] = ManifoldTemplates::render('account', ['{n}' => (string) ($index + 1), '{count}' => (string) $count, '{username}' => self::code($email)]);
             }
             if (!empty($deliver['l2tp'])) {
-                foreach ($grouped[ManifoldLinks::KIND_L2TP] as $link) {
-                    $l = ManifoldLinks::l2tp($link);
-                    if ($l === null) {
-                        continue;
+                // Every location's L2TP server in one block: the login is the same on all.
+                $servers = [];
+                foreach (self::linksOfKind($account, ManifoldLinks::KIND_L2TP, intval($profile['primary_location'] ?? 0)) as $entry) {
+                    $l = ManifoldLinks::l2tp($entry['link']);
+                    if ($l !== null) {
+                        $servers[] = [$entry, $l];
                     }
-                    $blocks[] = ManifoldTemplates::render($l['ipsec'] ? 'l2tp' : 'l2tp_noipsec', [
-                        '{server}' => self::code($l['server']),
-                        '{username}' => self::code($l['username']),
-                        '{password}' => self::code($l['password']),
-                        '{psk}' => self::code($l['psk']),
-                        '{remark}' => self::plain($l['remark']),
+                }
+                if ($servers) {
+                    $first = $servers[0][1];
+                    $ipsec = (bool) array_filter($servers, fn($s) => $s[1]['ipsec']);
+                    $psks = array_values(array_unique(array_filter(array_map(fn($s) => $s[1]['psk'], $servers), fn($p) => $p !== '')));
+                    $line = function (array $s, string $value): string {
+                        $place = self::placeName($s[0]);
+                        return ($place !== '' ? self::plain($place) . ' ' : '') . self::code($value);
+                    };
+                    $serverText = count($servers) === 1
+                        ? self::code($first['server'])
+                        : "\n" . implode("\n", array_map(fn($s) => $line($s, $s[1]['server']), $servers));
+                    $pskText = count($psks) <= 1
+                        ? self::code($psks[0] ?? '')
+                        : "\n" . implode("\n", array_map(fn($s) => $line($s, $s[1]['psk']), array_filter($servers, fn($s) => $s[1]['psk'] !== '')));
+                    $blocks[] = ManifoldTemplates::render($ipsec ? 'l2tp' : 'l2tp_noipsec', [
+                        '{server}' => $serverText,
+                        '{username}' => self::code($first['username']),
+                        '{password}' => self::code($first['password']),
+                        '{psk}' => $pskText,
+                        '{remark}' => self::plain($first['remark']),
                     ]);
                 }
             }
@@ -228,6 +323,7 @@ class ManifoldDelivery
                 $blocks[] = ManifoldTemplates::render('sub', ['{url}' => self::code($subUrl)]);
             }
             $blocks[] = ManifoldTemplates::render('username', ['{username}' => self::code($email)]);
+            $open = '';
             if ($wantsApp) {
                 $signIn = ManifoldLinks::appSignIn($subUrl, $email);
                 $open = self::appOpenUrl($subUrl, $email, (string) ($meta['domain'] ?? ''));
@@ -246,22 +342,31 @@ class ManifoldDelivery
             }
             $text = implode("\n\n", array_filter($blocks, fn($b) => $b !== ''));
 
+            // Buttons, most useful first: the app's one-tap sign-in, its download page, Happ,
+            // then the keyboard the caller gave (the connection guide).
             $rows = [];
-            if ($index === 0 && is_string($meta['reply_markup'] ?? null)) {
-                $given = json_decode($meta['reply_markup'], true);
-                if (is_array($given) && is_array($given['inline_keyboard'] ?? null)) {
-                    $rows = $given['inline_keyboard'];
+            if ($wantsApp && $open !== '') {
+                $label = ManifoldTemplates::render('app_button', ['{app}' => $appName]);
+                if ($label !== '') {
+                    $rows[] = [['text' => strip_tags($label), 'url' => $open, 'style' => 'success']];
                 }
             }
-            // A button that adds the subscription to Happ (growth centre) and the app's download page.
+            if ($wantsApp && ($profile['app_url'] ?? '') !== '') {
+                $rows[] = [['text' => self::t('appDownload', ['{app}' => $appName]), 'url' => $profile['app_url'], 'style' => 'primary']];
+            }
             if ($hasXray && !empty($deliver['sub']) && $subUrl !== '') {
                 $happ = json_decode((string) ManifoldSales::appKeyboard($subUrl), true);
                 foreach ((array) ($happ['inline_keyboard'] ?? []) as $row) {
                     $rows[] = $row;
                 }
             }
-            if ($wantsApp && ($profile['app_url'] ?? '') !== '') {
-                $rows[] = [['text' => self::t('appDownload', ['{app}' => $appName]), 'url' => $profile['app_url']]];
+            if ($index === 0 && is_string($meta['reply_markup'] ?? null)) {
+                $given = json_decode($meta['reply_markup'], true);
+                if (is_array($given) && is_array($given['inline_keyboard'] ?? null)) {
+                    foreach ($given['inline_keyboard'] as $row) {
+                        $rows[] = $row;
+                    }
+                }
             }
             $markup = $rows ? json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
 
@@ -292,7 +397,7 @@ class ManifoldDelivery
         foreach ($steps as $step) {
             switch ($step['type']) {
                 case 'document':
-                    self::sendFile($userId, $step['name'], $step['body'], $step['caption'], $token);
+                    self::sendFile($userId, $step['name'], $step['body'], $step['caption'], $token, $step['reply_markup'] ?? null);
                     break;
                 case 'qr':
                     $sent = self::sendQr($userId, $step['content'], $step['caption'], $step['reply_markup'] ?? null, $token, !empty($step['background']));
@@ -368,16 +473,24 @@ class ManifoldDelivery
      */
     public static function sample(): array
     {
-        $ovpn = "# DE-OVPN-demo_1234\nclient\ndev tun\nproto udp\nremote de.example.com 1194\n<auth-user-pass>\ndemo_1234\nX7pQ2mLk9sTa4vBn\n</auth-user-pass>\n";
+        $ovpn = fn(string $cc, string $host) => 'openvpn://' . rtrim(strtr(base64_encode("# {$cc}-OVPN-demo_1234\nclient\ndev tun\nproto udp\nremote {$host} 1194\n<auth-user-pass>\ndemo_1234\nX7pQ2mLk9sTa4vBn\n</auth-user-pass>\n"), '+/', '-_'), '=');
+        $wg = fn(string $cc, string $host) => 'wireguard://ULaQxD24QGq6XBdI9Y4owI9UR9RloDIioN0KJlE3PXE%3D@' . $host . ':51820?address=10.0.0.2%2F32&publickey=LLwo23Tdppkf6qAY9oxUfxlvrDyyfu%2FasBIvbgEDNE8%3D#' . $cc . '-WG-demo_1234';
+        $l2tp = fn(string $cc, string $host) => 'l2tp://demo_1234:X7pQ2mLk9sTa4vBn@' . $host . '?ipsec=1&psk=SharedKey123#' . $cc . '-L2TP-demo_1234';
+        $places = [['DE', 'Germany', 'de.example.com', 1], ['NL', 'Netherlands', 'nl.example.com', 2], ['FI', 'Finland', 'fi.example.com', 3]];
+        $entries = [];
+        foreach ($places as [$cc, $name, $host, $order]) {
+            foreach ([$ovpn($cc, $host), $wg($cc, $host), $l2tp($cc, $host)] as $link) {
+                $entries[] = ['link' => $link, 'location' => $name, 'countryCode' => $cc, 'locationId' => $order, 'sortOrder' => $order];
+            }
+        }
+        $entries[] = ['link' => 'vless://00000000-0000-4000-8000-000000000000@de.example.com:443?type=tcp&security=reality#DE-VLESS-demo_1234', 'location' => 'Germany', 'countryCode' => 'DE', 'locationId' => 1, 'sortOrder' => 1];
         $accounts = [[
             'email' => 'demo_1234',
             'sub_url' => 'https://sub.example.com/sub/8990d3b8af2e41dc',
-            'links' => [
-                'openvpn://' . rtrim(strtr(base64_encode($ovpn), '+/', '-_'), '='),
-                'wireguard://ULaQxD24QGq6XBdI9Y4owI9UR9RloDIioN0KJlE3PXE%3D@de.example.com:51820?address=10.0.0.2%2F32&publickey=LLwo23Tdppkf6qAY9oxUfxlvrDyyfu%2FasBIvbgEDNE8%3D#DE-WG-demo_1234',
-                'l2tp://demo_1234:X7pQ2mLk9sTa4vBn@de.example.com?ipsec=1&psk=SharedKey123#DE-L2TP-demo_1234',
-                'vless://00000000-0000-4000-8000-000000000000@de.example.com:443?type=tcp&security=reality#DE-VLESS-demo_1234',
-            ],
+            'panel_sub_url' => 'https://sub.example.com/sub/8990d3b8af2e41dc',
+            'links' => array_column($entries, 'link'),
+            'entries' => $entries,
+            'pages' => true,
         ]];
         $profile = ManifoldProfile::DEFAULTS;
         $profile['deliver'] = array_fill_keys(ManifoldProfile::DELIVERABLES, true);
@@ -449,7 +562,7 @@ class ManifoldDelivery
         }
     }
 
-    private static function sendFile($userId, string $name, string $body, string $caption, ?string $token): void
+    private static function sendFile($userId, string $name, string $body, string $caption, ?string $token, ?string $replyMarkup = null): void
     {
         $path = qrTempPath(bin2hex(random_bytes(6)) . '.tmp');
         if (@file_put_contents($path, $body) === false) {
@@ -459,6 +572,9 @@ class ManifoldDelivery
         if ($caption !== '') {
             $payload['caption'] = $caption;
             $payload['parse_mode'] = 'HTML';
+        }
+        if ($replyMarkup !== null) {
+            $payload['reply_markup'] = $replyMarkup;
         }
         telegram('sendDocument', $payload, $token);
         @unlink($path);

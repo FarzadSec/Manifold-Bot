@@ -35,8 +35,15 @@ foreach ($sent as $i => $call) {
 $text = (string) ($after['params']['text'] ?? '');
 mb_check('details right after the files', strtolower((string) ($after['method'] ?? '')) === 'sendmessage' && str_contains($text, 'psk: <code>SharedKey123</code>'), $text);
 mb_check('L2TP server to copy', str_contains($text, 'server: <code>de.example.com</code>'));
-// The DT Connect app signs in from one tap: an https link that hands dtconnect://login to the app.
-mb_check('app sign-in link', str_contains($text, '/manifold/open.php?app=dtconnect&amp;u='), $text);
+// The DT Connect app signs in from one tap: a green button to an https link that hands
+// dtconnect://login to the app.
+$first = json_decode((string) ($after['params']['reply_markup'] ?? ''), true)['inline_keyboard'][0][0] ?? [];
+mb_check('app sign-in button', str_contains((string) ($first['url'] ?? ''), '/manifold/open.php?app=dtconnect&u=') && ($first['style'] ?? '') === 'success', json_encode($first, JSON_UNESCAPED_UNICODE));
+// Two locations: one file per protocol, from the first, with a button to the panel's page of the rest.
+$more = json_decode((string) ($docs[0]['params']['reply_markup'] ?? ''), true)['inline_keyboard'][0][0] ?? [];
+mb_check('other locations button', preg_match('~^https://sub\.example\.com/sub/[0-9a-f]+/openvpn$~', (string) ($more['url'] ?? '')) === 1, json_encode($more, JSON_UNESCAPED_UNICODE));
+mb_check('location in the caption', str_contains((string) $docs[0]['params']['caption'], '🇩🇪 Germany'));
+mb_check('L2TP server to copy once', substr_count($text, 'de.example.com') === 1);
 mb_check('no QR codes by default', !array_filter($sent, fn($call) => strtolower($call['method']) === 'sendphoto'));
 $state = json_decode(file_get_contents(mb_mf_state()), true);
 mb_check('account on panel', isset($state['clients'][$inv[0]['username'] ?? '']));

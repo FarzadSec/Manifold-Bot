@@ -4026,7 +4026,10 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         '{Volume}' => $info_product['Volume_constraint'],
         '{userBalance}' => $userBalance
     ];
-    $textin = strtr($textbotlang['textbot']['preInvoice'], $replacements);
+    // Manifold Bot: what a Manifold plan gives (locations, protocols, users), and no empty note line.
+    $replacements['{plan}'] = class_exists('ManifoldSales') ? ManifoldSales::planSummary($marzban_list_get, $info_product) : '';
+    $preInvoiceText = trim((string) ($info_product['note'] ?? '')) === '' ? preg_replace('/^[^\n]*\{note\}[^\n]*\n?/m', '', $textbotlang['textbot']['preInvoice']) : $textbotlang['textbot']['preInvoice'];
+    $textin = strtr($preInvoiceText, $replacements);
     if (intval($info_product['Volume_constraint']) == 0) {
         $textin = str_replace($textbotlang['common']['units']['gb'], "", $textin);
     }

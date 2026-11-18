@@ -49,8 +49,13 @@ $inbounds = [
     ['id' => 3, 'remark' => 'NL-VLESS', 'protocol' => 'vless', 'port' => 8443, 'enable' => true],
     ['id' => 4, 'remark' => 'DE-OVPN', 'protocol' => 'openvpn', 'port' => 1194, 'enable' => true],
     ['id' => 5, 'remark' => 'DE-L2TP', 'protocol' => 'l2tp', 'port' => 1701, 'enable' => true],
+    ['id' => 6, 'remark' => 'NL-OVPN', 'protocol' => 'openvpn', 'port' => 1194, 'enable' => true],
+    ['id' => 7, 'remark' => 'NL-WG', 'protocol' => 'wireguard', 'port' => 51820, 'enable' => true],
 ];
-$locations = [['id' => 1, 'name' => 'Germany', 'inboundIds' => [1, 2, 4, 5]], ['id' => 2, 'name' => 'Netherlands', 'inboundIds' => [3]]];
+$locations = [
+    ['id' => 1, 'name' => 'Germany', 'countryCode' => 'DE', 'city' => 'Frankfurt', 'sortOrder' => 1, 'inboundIds' => [1, 2, 4, 5]],
+    ['id' => 2, 'name' => 'Netherlands', 'countryCode' => 'NL', 'city' => '', 'sortOrder' => 2, 'inboundIds' => [3, 6, 7]],
+];
 
 // Like the panel: one link per inbound the account is on, in the panel's link forms.
 $links = function (array $c, array $inboundIds): array {
@@ -75,6 +80,35 @@ $links = function (array $c, array $inboundIds): array {
             case 5:
                 $out[] = 'l2tp://' . $e . ':' . rawurlencode($password) . '@de.example.com?ipsec=1&psk=SharedKey123#DE-L2TP-' . $e;
                 break;
+            case 6:
+                $profile = "# NL-OVPN-{$c['email']}\nclient\ndev tun\nremote nl.example.com 1194\n<auth-user-pass>\n{$c['email']}\n{$password}\n</auth-user-pass>\n";
+                $out[] = 'openvpn://' . rtrim(strtr(base64_encode($profile), '+/', '-_'), '=');
+                break;
+            case 7:
+                $out[] = 'wireguard://ULaQxD24QGq6XBdI9Y4owI9UR9RloDIioN0KJlE3PXE%3D@nl.example.com:51820?address=10.0.1.2%2F32&publickey=LLwo23Tdppkf6qAY9oxUfxlvrDyyfu%2FasBIvbgEDNE8%3D#NL-WG-' . $e;
+                break;
+        }
+    }
+    return $out;
+};
+// The same links with the inbound and app location of each (Manifold 0.21 subEntries).
+$entries = function (array $c, array $inboundIds) use ($links, $locations, $inbounds): array {
+    $out = [];
+    foreach ($inboundIds as $id) {
+        $loc = null;
+        foreach ($locations as $l) {
+            if (in_array(intval($id), $l['inboundIds'], true)) {
+                $loc = $l;
+            }
+        }
+        $protocol = '';
+        foreach ($inbounds as $i) {
+            if ($i['id'] === intval($id)) {
+                $protocol = $i['protocol'];
+            }
+        }
+        foreach ($links($c, [$id]) as $link) {
+            $out[] = ['link' => $link, 'inboundId' => intval($id), 'protocol' => $protocol, 'locationId' => $loc['id'] ?? 0, 'location' => $loc['name'] ?? '', 'countryCode' => $loc['countryCode'] ?? '', 'city' => $loc['city'] ?? '', 'sortOrder' => $loc['sortOrder'] ?? 0];
         }
     }
     return $out;
@@ -156,6 +190,20 @@ switch (true) {
             }
         }
         $found ? mf_reply(true, $links($found['client'], $found['inboundIds'] ?? [])) : mf_reply(false, null, 'not found');
+        break;
+    case (bool) preg_match('~^/panel/api/clients/subEntries/(.+)$~', $path, $m):
+        if (getenv('MB_MF_OLD') === '1' || is_file($stateFile . '.old')) {
+            mf_reply(false, null, 'not found', 404);
+            break;
+        }
+        $subId = rawurldecode($m[1]);
+        $found = null;
+        foreach ($state['clients'] as $c) {
+            if (($c['client']['subId'] ?? '') === $subId) {
+                $found = $c;
+            }
+        }
+        $found ? mf_reply(true, $entries($found['client'], $found['inboundIds'] ?? [])) : mf_reply(false, null, 'not found');
         break;
     case $path === '/panel/api/clients/lastOnline':
         $map = [];

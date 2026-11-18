@@ -161,6 +161,37 @@ class ManifoldApi
         return $this->call('GET', '/panel/api/clients/subLinks/' . rawurlencode($subId));
     }
 
+    /**
+     * The same links as subLinks() with the inbound and app location of each (Manifold
+     * 0.21+). ok is false on an older panel, which has no such call.
+     *
+     * @return array{ok: bool, entries: array<int, array{link: string, inboundId: int, protocol: string, locationId: int, location: string, countryCode: string, city: string, sortOrder: int}>}
+     */
+    public function subEntries(string $subId): array
+    {
+        $r = $this->call('GET', '/panel/api/clients/subEntries/' . rawurlencode($subId));
+        if (!$r['ok'] || !is_array($r['obj'])) {
+            return ['ok' => false, 'entries' => []];
+        }
+        $entries = [];
+        foreach ($r['obj'] as $e) {
+            if (!is_array($e) || !is_string($e['link'] ?? null) || trim($e['link']) === '') {
+                continue;
+            }
+            $entries[] = [
+                'link' => trim($e['link']),
+                'inboundId' => intval($e['inboundId'] ?? 0),
+                'protocol' => (string) ($e['protocol'] ?? ''),
+                'locationId' => intval($e['locationId'] ?? 0),
+                'location' => (string) ($e['location'] ?? ''),
+                'countryCode' => strtoupper((string) ($e['countryCode'] ?? '')),
+                'city' => (string) ($e['city'] ?? ''),
+                'sortOrder' => intval($e['sortOrder'] ?? 0),
+            ];
+        }
+        return ['ok' => true, 'entries' => $entries];
+    }
+
     /** email => last time online in Unix milliseconds (0 = never). */
     public function lastOnline(): array
     {
