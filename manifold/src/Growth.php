@@ -20,6 +20,7 @@ final class ManifoldGrowth
         'winback_days' => '3,10',   // days after a deletion: "come back" messages
         'winback_pct' => '0',       // personal discount (percent) in those messages, 0 = none
         'winback_hours' => '72',    // how long that code is valid
+        'noconn_hours' => '24',     // hours after a purchase that never connected: "need help?" (0 = off)
         // Test accounts.
         'test_follow' => '24',      // hours after a test ends: follow-up messages
         'test_pct' => '10',         // personal discount (percent) in the follow-up, 0 = none

@@ -16,6 +16,7 @@ if (!class_exists('ManifoldGrowthAdmin')) {
                 'rem_on' => 'bool', 'rem_volume' => 'list', 'rem_days' => 'list',
                 'end_on' => 'bool', 'end_again' => 'list', 'del_buy' => 'bool',
                 'winback_days' => 'list', 'winback_pct' => 'int', 'winback_hours' => 'int',
+                'noconn_hours' => 'int',
             ],
         ];
 

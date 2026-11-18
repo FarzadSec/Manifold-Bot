@@ -51,6 +51,18 @@ final class ManifoldRetention
         }
 
         $muted = intval($user['status_cron'] ?? 1) === 0;
+
+        // Bought but never connected: offer the guide and support, once.
+        $ncHours = ManifoldGrowth::int('noconn_hours');
+        if (!$muted && $ncHours > 0 && empty($sent['nc']) && in_array($status, ['active', 'Unknown', 'on_hold'], true)
+            && $used <= 0 && empty($userData['online_at']) && is_numeric($invoice['time_sell'] ?? null)
+            && time() - (int) $invoice['time_sell'] >= $ncHours * 3600) {
+            self::send($invoice, ManifoldGrowth::t('noConn', ['{service}' => self::h($invoice['username'])]), json_encode(['inline_keyboard' => [[
+                ['text' => ManifoldGrowth::t('btnHelp'), 'callback_data' => 'helpbtn'],
+                ['text' => ManifoldGrowth::t('btnSupport'), 'callback_data' => 'supportbtns'],
+            ]]], JSON_UNESCAPED_UNICODE));
+            $sent['nc'] = 1;
+        }
         if (in_array($status, ['expired', 'limited'], true)) {
             $removeNow = !empty($cron['remove']) && intval($setting['removedayc'] ?? 0) <= 0;
             if (ManifoldGrowth::on('end_on') && !$muted && !$removeNow) {
