@@ -28,7 +28,8 @@ final class ManifoldGrowth
         // Referral.
         'ref_mode' => 'purchase',   // "purchase": gift on the friend's first purchase; "join": upstream behaviour
         'ref_inviter' => '0',       // toman to the inviter on the friend's first purchase (0 = upstream's amount)
-        'ref_friend' => '0',        // toman to the invited friend on that purchase
+        'ref_both' => '1',          // the invited friend gets a gift on that purchase too
+        'ref_friend' => '0',        // toman to the invited friend (0 = same as the inviter)
         'ref_renew_pct' => '0',     // commission (percent) to the inviter on each renewal of the friend
         // Renewal cashback by renewal count: "1:5,3:10" = 5% from the first renewal, 10% from the third.
         'cashback_tiers' => '',

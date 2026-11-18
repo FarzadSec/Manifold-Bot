@@ -394,7 +394,8 @@ if ($user['joinchannel'] != "active") {
                 }
                 $marzbanDiscountaffiliates = select("affiliates", "*", null, null, "select");
                 $useraffiliates = select("user", "*", 'id', $affiliatesid, "select");
-                if ($marzbanDiscountaffiliates['Discount'] == "onDiscountaffiliates") {
+                // Manifold Bot: by default the gift is paid on the friend's first purchase (manifold/src/Referral.php).
+                if ($marzbanDiscountaffiliates['Discount'] == "onDiscountaffiliates" && !ManifoldReferral::purchaseMode()) {
                     $marzbanDiscountaffiliates = select("affiliates", "*", null, null, "select");
                     $Balance_add_user = $useraffiliates['Balance'] + $marzbanDiscountaffiliates['price_Discount'];
                     addBalance($affiliatesid, $marzbanDiscountaffiliates['price_Discount']);
@@ -1919,6 +1920,8 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     } else {
         $valurcashbackextend = json_decode(config_get('shop', "chashbackextend_agent"), true)[$user['agent']];
     }
+    // Manifold Bot: the cashback grows with the number of renewals.
+    $valurcashbackextend = ManifoldReferral::cashbackPercent((string) $from_id, $valurcashbackextend);
     $cashbackextend = 0;
     if (intval($valurcashbackextend) != 0 and intval($pricelastextend) != 0) {
         $cashbackextend = ($pricelastextend * $valurcashbackextend) / 100;
@@ -1986,6 +1989,8 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $extend_json = json_encode($extend);
     $stmt->execute([$from_id, $nameloc['username'], $value, $type, $dateacc, $prodcut['price_product'], $extend_json, $status]);
     update("invoice", "Status", "active", "id_invoice", $id_invoice);
+    // Manifold Bot: the inviter's commission on renewals.
+    ManifoldReferral::renewed((string) $from_id, (float) $pricelastextend);
     if (intval($setting['scorestatus']) == 1 and !in_array($from_id, $admin_ids)) {
         sendmessage($from_id, $textbotlang['users']['affiliates']['pointsEarned2Alt'], null, 'html');
         $scorenew = $user['score'] + 2;
@@ -4260,6 +4265,8 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
             config_set('setting', "numbercount", $value);
         }
     }
+    // Manifold Bot: referral gifts on the first purchase.
+    ManifoldReferral::purchased((string) $from_id);
     $affiliatescommission = select("affiliates", "*", null, null, "select");
     $marzbanporsant_one_buy = $affiliatescommission;
     $stmt = $pdo->prepare("SELECT * FROM invoice WHERE name_product != :name_product  AND id_user = :id_user AND Status != 'Unpaid'");
@@ -6062,6 +6069,10 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $sum_order = number_format($inforefral['total_price'], 0);
     if ($affiliatescommission['Discount'] == "onDiscountaffiliates") {
         $text_start = sprintf($textbotlang['users']['affiliates']['membershipGiftInfo'], $affiliatescommission['price_Discount']);
+        // Manifold Bot: say when the gift is paid.
+        if (ManifoldReferral::purchaseMode()) {
+            $text_start = ManifoldReferral::infoLine();
+        }
     }
     if ($affiliatescommission['status_commission'] == "oncommission") {
         $text_porsant = sprintf($textbotlang['users']['affiliates']['purchaseCommissionInfo'], $Percent_porsant);
@@ -6070,6 +6081,11 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
 
     sendmessage($from_id, $textaffiliates, $keyboard_share, 'HTML');
 } elseif ($datain == "get_gift_start") {
+    // Manifold Bot: in purchase mode the gift comes by itself with the first purchase.
+    if (ManifoldReferral::purchaseMode()) {
+        sendmessage($from_id, ManifoldGrowth::t('refGiftOnPurchase'), $keyboard, 'HTML');
+        return;
+    }
     $gift_status = select("affiliates", "*", null, null, "select");
     if ($gift_status['Discount'] == "offDiscountaffiliates") {
         sendmessage($from_id, $textbotlang['users']['sectionDisabled'], $keyboard, 'HTML');

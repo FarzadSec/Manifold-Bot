@@ -1286,6 +1286,8 @@ function DirectPayment($order_id, $image = 'images.jpg')
                 ]);
             }
         }
+        // Manifold Bot: referral gifts on the first purchase.
+        ManifoldReferral::purchased((string) $Balance_id['id']);
         $affiliatescommission = select("affiliates", "*", null, null, "select");
         $marzbanporsant_one_buy = select("affiliates", "*", null, null, "select");
         $stmt = $pdo->prepare("SELECT * FROM invoice WHERE name_product != :name_product  AND id_user = :id_user AND Status != 'Unpaid'");
@@ -1459,11 +1461,14 @@ function DirectPayment($order_id, $image = 'images.jpg')
         } else {
             $valurcashbackextend = json_decode(config_get('shop', "chashbackextend_agent"), true)[$Balance_id['agent']];
         }
-        if (intval($valurcashbackextend) != 0) {
+        // Manifold Bot: the cashback grows with the number of renewals; the inviter's commission.
+        $valurcashbackextend = ManifoldReferral::cashbackPercent((string) $Balance_id['id'], $valurcashbackextend, intval($service_order['id'] ?? 0));
+        if (floatval($valurcashbackextend) != 0) {
             $result = ($orderPrice * $valurcashbackextend) / 100;
             addBalance($Balance_id['id'], $result);
             sendmessage($Balance_id['id'], sprintf($textbotlang['users']['extend']['giftChargedFn'], $result), null, 'HTML');
         }
+        ManifoldReferral::renewed((string) $Balance_id['id'], (float) $orderPrice);
         $priceproductformat = number_format($prodcut['price_product']);
         $textextend = sprintf($textbotlang['users']['extend']['successFn'], $usernamepanel, $prodcut['name_product'], $priceproductformat);
         sendmessage($Balance_id['id'], $textextend, $keyboardextendfnished, 'HTML');

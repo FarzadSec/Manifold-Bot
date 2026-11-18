@@ -19,6 +19,8 @@ if (!class_exists('ManifoldGrowthAdmin')) {
                 'noconn_hours' => 'int',
             ],
             'test' => ['test_follow' => 'list', 'test_pct' => 'int', 'test_hours' => 'int'],
+            'ref' => ['ref_mode' => 'choice:purchase|join', 'ref_both' => 'bool', 'ref_inviter' => 'int', 'ref_friend' => 'int', 'ref_renew_pct' => 'int'],
+            'cash' => ['cashback_tiers' => 'tiers'],
         ];
 
         /** Extra pages: page => [label key, callable(int $chatId, int $messageId, string $arg): bool]. */

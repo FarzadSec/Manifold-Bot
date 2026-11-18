@@ -1085,6 +1085,8 @@ function mini_purchase(array $data, string $method): void
             config_set('setting', "numbercount", $value);
         }
     }
+    // Manifold Bot: referral gifts on the first purchase.
+    ManifoldReferral::purchased((string) $user_info['id']);
     $affiliatescommission = select("affiliates", "*", null, null, "select");
     $marzbanporsant_one_buy = select("affiliates", "*", null, null, "select");
     $stmt = $pdo->prepare("SELECT COUNT(*) FROM invoice WHERE name_product != :name_product AND id_user = :id_user");
