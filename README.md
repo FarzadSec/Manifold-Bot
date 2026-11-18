@@ -16,6 +16,7 @@ Admins set what each plan creates and hands out, and the bot follows it for ever
 - [Sale profiles](#sale-profiles)
 - [What the customer receives](#what-the-customer-receives)
 - [Appearance: animated emoji and button colours](#appearance-animated-emoji-and-button-colours)
+- [Growth centre](#growth-centre)
 - [Texts](#texts)
 - [Management command](#management-command)
 - [Development](#development)
@@ -37,6 +38,10 @@ Admins set what each plan creates and hands out, and the bot follows it for ever
   profiles and L2TP/IPsec server, username, password and key.
 - **Animated emoji and coloured buttons** across the whole bot from one imported emoji pack.
 - **Rewritten customer texts** in Persian, short and consistent, still editable from the bot.
+- **Growth centre:** reminders in steps, end-of-service and win-back messages, test
+  follow-ups with personal codes, referral gifts on the first purchase, renewal commission
+  and cashback tiers, outage compensation, custom payment gateways, broadcast audiences with
+  preview, advertising links and statistics.
 - **The other panel types stay.** Marzban, PasarGuard, Marzneshin, 3x-ui, Hiddify,
   Rebecca, Nexora, WGDashboard, WG-Mate, MikroTik, IBSng, Mirza Agent and manual sale keep
   working, so services on older panels are served while they move to Manifold.
@@ -159,6 +164,29 @@ import nothing else from it.
 Telegram shows a bot's custom emoji only when the bot's owner has Telegram Premium (or the
 bot has a Fragment username). Without it the bot sends the plain emoji by itself.
 
+## Growth centre
+
+**Admin → 🚀 Growth centre.** Every section has defaults and is switched on and off there.
+
+| Section | What it does |
+|---|---|
+| ⏰ Reminders, end of service and win-back | Data and time reminders in steps (default 2 GB / 0.5 GB and 3 days / 1 day / 6 hours), each once per period; a message with a renew button when a service runs out and again 24 hours later; a buy button on the "deleted" message; "come back" messages 3 and 10 days after a deletion, optionally with a personal code; a "not connected yet?" message with the setup guide 24 hours after a purchase that never connected |
+| 🎁 Test account follow-up | 24 hours after a test ends, people who did not buy get a follow-up with a personal code (default 10%, valid 48 hours, usable only by them) |
+| 👥 Referrals and commission | The referral gift is paid on the friend's first purchase (to the inviter and the friend), not on joining; commission on the friend's renewals |
+| 💸 Tiered renewal cashback | `1:3,3:5,6:10`: the cashback rises with the number of renewals |
+| 🛠 Automatic outage compensation | A panel down longer than 30 minutes: its live services get the lost time (Manifold to the minute, other panels in whole days) and customers are told |
+| 🧾 Sales and renewal rules | Renew only when N days or N GB are left; a one-time gift for joining the channels; the "Add to Happ" button on delivery |
+| 💼 Telegram Business | Answers people who write to the owner's own account with a button to the bot |
+| 📈 Advertising links | A link per ad (`?start=ad_x`) with visits, new users, buyers and revenue |
+| 📊 Statistics | Today / 7 / 30 days, top buyers, top chargers, largest balances; also in the nightly report |
+| 🏦 Custom payment gateways | Any number of gateways with instructions (text, photo or file), amount range, own cashback and display rules; receipt as photo or file, confirmed like card-to-card. Display rules (N payments, N days of membership) for the built-in gateways too |
+| 🧦 Proxy to panels | A SOCKS5/HTTP proxy for reaching each Manifold panel |
+
+Broadcasts (**📣 Messaging**) reach real customers only (no test-only users) and can go to
+people with a live service, people who stopped renewing, people who tested but never
+bought, and services that never connected; every broadcast is previewed with its number of
+recipients before it starts.
+
 ## Texts
 
 The customer texts are rewritten in `manifold/lang/fa.texts.php`, over the base bot's
@@ -188,6 +216,10 @@ manifold-bot remove       remove the bot
 - New code goes in `manifold/` and the Manifold panel files; edits to the base project's
   files stay small hooks, so merges stay cheap.
 - `php tests/run.php` runs the unit tests; CI lints every PHP file and checks the installer.
+- `tests/integration/run.sh` runs the bot end to end against MariaDB/MySQL, a fake Bot API
+  and a fake Manifold panel (purchase, reminders, broadcasts, follow-ups, referral, outages,
+  gateways…). `tests/lint.sh` also fails on compile-time deprecations
+  (`PHP_LINT=<php 8.4 binary> tests/lint.sh`).
 - `$telegram_api_base` in `config.php` points the bot at a self-hosted Bot API server;
   updates relayed by one are checked by the webhook secret instead of Telegram's addresses.
 
