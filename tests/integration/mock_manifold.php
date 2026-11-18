@@ -1,0 +1,165 @@
+<?php
+// Manifold Bot: a small stateful stand-in for the Manifold panel API, for the integration
+// tests. Serve it with: php -S 127.0.0.1:8082 tests/integration/mock_manifold.php
+// State lives in the JSON file named by MB_MF_STATE. Only the calls the bot's driver makes
+// are implemented; the token is "test-token". MB_MF_DOWN=1 makes every call fail.
+
+$stateFile = getenv('MB_MF_STATE') ?: sys_get_temp_dir() . '/mb_manifold.json';
+
+function mf_reply(bool $ok, $obj = null, string $msg = '', int $status = 200): void
+{
+    http_response_code($status);
+    header('Content-Type: application/json');
+    echo json_encode(['success' => $ok, 'msg' => $msg, 'obj' => $obj], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+}
+
+if (getenv('MB_MF_DOWN') === '1' || is_file($stateFile . '.down')) {
+    http_response_code(502);
+    echo 'Bad Gateway';
+    return;
+}
+
+$auth = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+if ($auth !== 'Bearer test-token') {
+    http_response_code(401);
+    echo 'unauthorized';
+    return;
+}
+
+$fp = fopen($stateFile, 'c+');
+flock($fp, LOCK_EX);
+$state = json_decode((string) stream_get_contents($fp), true);
+if (!is_array($state)) {
+    $state = ['clients' => [], 'calls' => []];
+}
+$save = function () use (&$state, $fp) {
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
+    fflush($fp);
+};
+
+$path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$body = json_decode((string) file_get_contents('php://input'), true) ?: [];
+$state['calls'][] = ['path' => $path, 'query' => $_GET, 'body' => $body];
+
+$inbounds = [
+    ['id' => 1, 'remark' => 'DE-VLESS', 'protocol' => 'vless', 'port' => 443, 'enable' => true],
+    ['id' => 2, 'remark' => 'DE-WG', 'protocol' => 'wireguard', 'port' => 51820, 'enable' => true],
+    ['id' => 3, 'remark' => 'NL-VLESS', 'protocol' => 'vless', 'port' => 8443, 'enable' => true],
+];
+$locations = [['id' => 1, 'name' => 'Germany', 'inboundIds' => [1, 2]], ['id' => 2, 'name' => 'Netherlands', 'inboundIds' => [3]]];
+
+$links = function (array $c): array {
+    $e = rawurlencode($c['email']);
+    return [
+        'vless://' . $c['id'] . '@de.example.com:443?type=tcp&security=reality#DE-VLESS-' . $e,
+        'vless://' . $c['id'] . '@nl.example.com:8443?type=tcp#NL-VLESS-' . $e,
+    ];
+};
+
+switch (true) {
+    case $path === '/panel/api/server/status':
+        mf_reply(true, ['cpu' => 3.5, 'mem' => ['current' => 1, 'total' => 4], 'uptime' => 100, 'xray' => ['state' => 'running', 'version' => '25.1']]);
+        break;
+    case $path === '/panel/api/setting/defaultSettings':
+        mf_reply(true, ['subURI' => 'https://sub.example.com/sub/', 'webDomain' => 'panel.example.com']);
+        break;
+    case $path === '/panel/api/inbounds/options':
+        mf_reply(true, $inbounds);
+        break;
+    case $path === '/panel/api/app/locations':
+        mf_reply(true, $locations);
+        break;
+    case $path === '/panel/api/nodes/list':
+        mf_reply(true, []);
+        break;
+    case $path === '/panel/api/clients/get':
+        $email = (string) ($_GET['email'] ?? '');
+        if (!isset($state['clients'][$email])) {
+            mf_reply(false, null, 'client not found');
+            break;
+        }
+        $c = $state['clients'][$email];
+        mf_reply(true, ['client' => $c['client'], 'inboundIds' => $c['inboundIds'], 'usedTraffic' => $c['used'] ?? 0]);
+        break;
+    case $path === '/panel/api/clients/add':
+        $client = $body['client'] ?? [];
+        $email = (string) ($client['email'] ?? '');
+        if ($email === '' || isset($state['clients'][$email])) {
+            mf_reply(false, null, $email === '' ? 'email required' : 'duplicate email');
+            break;
+        }
+        $client['id'] = $client['id'] ?? sprintf('%08x-0000-4000-8000-%012x', crc32($email), mt_rand());
+        $client['subId'] = $client['subId'] ?? substr(md5($email), 0, 16);
+        $state['clients'][$email] = ['client' => $client, 'inboundIds' => $body['inboundIds'] ?? [], 'used' => 0, 'lastOnline' => 0];
+        mf_reply(true, null, 'added');
+        break;
+    case $path === '/panel/api/clients/update':
+        $email = (string) ($_GET['email'] ?? '');
+        if (!isset($state['clients'][$email])) {
+            mf_reply(false, null, 'client not found');
+            break;
+        }
+        $state['clients'][$email]['client'] = array_merge($state['clients'][$email]['client'], $body);
+        mf_reply(true, null, 'updated');
+        break;
+    case $path === '/panel/api/clients/del':
+        $email = (string) ($_GET['email'] ?? '');
+        unset($state['clients'][$email]);
+        mf_reply(true, null, 'deleted');
+        break;
+    case (bool) preg_match('~^/panel/api/clients/([^/]+)/attach$~', $path, $m):
+        $email = rawurldecode($m[1]);
+        if (!isset($state['clients'][$email])) {
+            mf_reply(false, null, 'client not found');
+            break;
+        }
+        $state['clients'][$email]['inboundIds'] = array_values(array_unique(array_merge($state['clients'][$email]['inboundIds'], $body['inboundIds'] ?? [])));
+        mf_reply(true);
+        break;
+    case (bool) preg_match('~^/panel/api/clients/resetTraffic/(.+)$~', $path, $m):
+        $email = rawurldecode($m[1]);
+        if (isset($state['clients'][$email])) {
+            $state['clients'][$email]['used'] = 0;
+        }
+        mf_reply(true);
+        break;
+    case (bool) preg_match('~^/panel/api/clients/subLinks/(.+)$~', $path, $m):
+        $subId = rawurldecode($m[1]);
+        $found = null;
+        foreach ($state['clients'] as $c) {
+            if (($c['client']['subId'] ?? '') === $subId) {
+                $found = $c['client'];
+            }
+        }
+        $found ? mf_reply(true, $links($found)) : mf_reply(false, null, 'not found');
+        break;
+    case $path === '/panel/api/clients/lastOnline':
+        $map = [];
+        foreach ($state['clients'] as $email => $c) {
+            if (!empty($c['lastOnline'])) {
+                $map[$email] = $c['lastOnline'];
+            }
+        }
+        mf_reply(true, (object) $map);
+        break;
+    case $path === '/panel/api/clients/onlines':
+        mf_reply(true, $state['online'] ?? []);
+        break;
+    case $path === '/panel/api/clients/exportCsv':
+        $rows = ["name,subscription"];
+        foreach ((array) ($body['emails'] ?? []) as $email) {
+            if (isset($state['clients'][$email])) {
+                $rows[] = $email . ',https://sub.example.com/sub/' . $state['clients'][$email]['client']['subId'];
+            }
+        }
+        mf_reply(true, implode("\n", $rows));
+        break;
+    default:
+        mf_reply(false, null, 'not found', 404);
+}
+
+$save();
+flock($fp, LOCK_UN);
+fclose($fp);

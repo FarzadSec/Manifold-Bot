@@ -1,0 +1,428 @@
+<?php
+// Manifold Bot: runs the bot end to end against MariaDB, a fake Bot API and a fake
+// Manifold panel. Needs a local MariaDB/MySQL with a user that may create databases
+// (MB_DB_USER / MB_DB_PASS, default mbot / mbotpass) and the PHP CLI.
+//
+// Usage from a test file:  require 'harness.php'; mb_setup(); mb_text(2001, '/start');
+
+const MB_ADMIN = 1000;
+const MB_PORT_BOT = 18080;
+const MB_PORT_TG = 18081;
+const MB_PORT_MF = 18082;
+
+$GLOBALS['mb'] = [
+    'repo' => realpath(__DIR__ . '/../..'),
+    'run' => getenv('MB_RUN_DIR') ?: sys_get_temp_dir() . '/manifold-bot-run',
+    'db' => getenv('MB_DB_NAME') ?: 'manifold_bot_test',
+    'dbuser' => getenv('MB_DB_USER') ?: 'mbot',
+    'dbpass' => getenv('MB_DB_PASS') ?: 'mbotpass',
+    'update' => 1000,
+    'fail' => 0,
+    'count' => 0,
+];
+
+function mb_run(): string
+{
+    return $GLOBALS['mb']['run'];
+}
+
+function mb_tg_log(): string
+{
+    return mb_run() . '/.test/telegram.jsonl';
+}
+
+function mb_mf_state(): string
+{
+    return mb_run() . '/.test/manifold.json';
+}
+
+function mb_sh(string $cmd): string
+{
+    $out = [];
+    exec($cmd . ' 2>&1', $out, $code);
+    if ($code !== 0) {
+        throw new RuntimeException("command failed ($code): $cmd\n" . implode("\n", $out));
+    }
+    return implode("\n", $out);
+}
+
+function mb_port_open(int $port): bool
+{
+    $s = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.2);
+    if ($s) {
+        fclose($s);
+        return true;
+    }
+    return false;
+}
+
+function mb_serve(int $port, string $docroot, ?string $router, array $env): void
+{
+    if (mb_port_open($port)) {
+        return;
+    }
+    $envs = '';
+    foreach ($env as $k => $v) {
+        $envs .= $k . '=' . escapeshellarg($v) . ' ';
+    }
+    $cmd = $envs . 'PHP_CLI_SERVER_WORKERS=4 nohup php -S 127.0.0.1:' . $port . ' -t ' . escapeshellarg($docroot)
+        . ($router ? ' ' . escapeshellarg($router) : '') . ' > ' . escapeshellarg(mb_run() . '/.test/server-' . $port . '.log') . ' 2>&1 &';
+    exec($cmd);
+    for ($i = 0; $i < 50 && !mb_port_open($port); $i++) {
+        usleep(100000);
+    }
+    if (!mb_port_open($port)) {
+        throw new RuntimeException("server on port $port did not start");
+    }
+}
+
+/** Copies the working tree to the run directory, recreates the database and starts the servers. */
+function mb_setup(array $configExtra = []): void
+{
+    $repo = $GLOBALS['mb']['repo'];
+    $run = mb_run();
+    @mkdir($run . '/.test', 0777, true);
+    mb_sh('rsync -a --delete --exclude .git --exclude install --exclude tests --exclude vendor --exclude .test --exclude error_log '
+        . escapeshellarg($repo . '/') . ' ' . escapeshellarg($run . '/'));
+    if (PHP_VERSION_ID < 80400) {
+        // The bot refuses PHP older than 8.4 at run time; the tests may run on an older CLI.
+        $fn = file_get_contents($run . '/function.php');
+        file_put_contents($run . '/function.php', preg_replace("/const MIN_PHP_VERSION = [^;]+;/", "const MIN_PHP_VERSION = '8.2.0';", $fn, 1));
+    }
+    if (!is_file($run . '/vendor/autoload.php')) {
+        mb_sh('cd ' . escapeshellarg($run) . ' && composer install --no-dev -q');
+    }
+    $db = $GLOBALS['mb']['db'];
+    $extra = '';
+    foreach ($configExtra as $k => $v) {
+        $extra .= '$' . $k . ' = ' . var_export($v, true) . ";\n";
+    }
+    $config = file_get_contents($repo . '/config.php');
+    $config = strtr($config, [
+        '{database_url}' => '127.0.0.1',
+        '{database_name}' => $db,
+        '{username_db}' => $GLOBALS['mb']['dbuser'],
+        '{password_db}' => $GLOBALS['mb']['dbpass'],
+        '{API_KEY}' => '123456:TEST-TOKEN',
+        '{admin_number}' => (string) MB_ADMIN,
+        '{domain_name}' => '127.0.0.1:' . MB_PORT_BOT,
+        '{username_bot}' => 'manifold_test_bot',
+    ]);
+    $config = preg_replace('/\?>\s*$/', '', $config) . "\$telegram_api_base = 'http://127.0.0.1:" . MB_PORT_TG . "';\n" . $extra;
+    file_put_contents($run . '/config.php', $config);
+
+    $pdo = new PDO('mysql:host=127.0.0.1;charset=utf8mb4', $GLOBALS['mb']['dbuser'], $GLOBALS['mb']['dbpass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $pdo->exec("DROP DATABASE IF EXISTS `$db`");
+    $pdo->exec("CREATE DATABASE `$db` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+
+    @unlink(mb_tg_log());
+    @unlink(mb_tg_log() . '.counter');
+    @unlink(mb_mf_state());
+    @unlink(mb_mf_state() . '.down');
+    @unlink($run . '/error_log');
+    @unlink($run . '/cronbot/error_log');
+
+    $env = ['MB_TG_LOG' => mb_tg_log(), 'MB_MF_STATE' => mb_mf_state()];
+    mb_serve(MB_PORT_TG, $run, $repo . '/tests/integration/mock_telegram.php', $env);
+    mb_serve(MB_PORT_MF, $run, $repo . '/tests/integration/mock_manifold.php', $env);
+    mb_serve(MB_PORT_BOT, $run, null, []);
+
+    mb_sh('cd ' . escapeshellarg($run) . ' && php table.php');
+    $GLOBALS['mb']['pdo'] = null;
+}
+
+function mb_pdo(): PDO
+{
+    if (empty($GLOBALS['mb']['pdo'])) {
+        $GLOBALS['mb']['pdo'] = new PDO('mysql:host=127.0.0.1;dbname=' . $GLOBALS['mb']['db'] . ';charset=utf8mb4', $GLOBALS['mb']['dbuser'], $GLOBALS['mb']['dbpass'], [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ]);
+    }
+    return $GLOBALS['mb']['pdo'];
+}
+
+function mb_q(string $sql, array $params = []): array
+{
+    $st = mb_pdo()->prepare($sql);
+    $st->execute($params);
+    return $st->columnCount() ? $st->fetchAll() : [];
+}
+
+function mb_one(string $sql, array $params = [])
+{
+    $rows = mb_q($sql, $params);
+    return $rows ? reset($rows[0]) : null;
+}
+
+function mb_setting(string $key, $value, string $section = 'setting'): void
+{
+    mb_q('INSERT INTO config (scope, name, value) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)', [$section, $key, is_scalar($value) ? (string) $value : json_encode($value, JSON_UNESCAPED_UNICODE)]);
+}
+
+function mb_secret(): string
+{
+    return (string) mb_one("SELECT value FROM config WHERE scope = 'setting' AND name = 'webhook_secret'");
+}
+
+function mb_log_size(): int
+{
+    clearstatcache();
+    return is_file(mb_tg_log()) ? filesize(mb_tg_log()) : 0;
+}
+
+/** @return array<int, array{method: string, params: array}> calls written after $offset */
+function mb_calls_since(int $offset): array
+{
+    clearstatcache();
+    if (!is_file(mb_tg_log())) {
+        return [];
+    }
+    $fh = fopen(mb_tg_log(), 'r');
+    fseek($fh, $offset);
+    $calls = [];
+    while (($line = fgets($fh)) !== false) {
+        $d = json_decode($line, true);
+        if (is_array($d)) {
+            $calls[] = $d;
+        }
+    }
+    fclose($fh);
+    return $calls;
+}
+
+function mb_post_update(array $update): array
+{
+    $update['update_id'] = ++$GLOBALS['mb']['update'] + random_int(0, 1000) * 100000;
+    $offset = mb_log_size();
+    $ch = curl_init('http://127.0.0.1:' . MB_PORT_BOT . '/index.php?secret=' . urlencode(mb_secret()));
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode($update, JSON_UNESCAPED_UNICODE),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 60,
+    ]);
+    $body = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    if ($code >= 500 || (is_string($body) && preg_match('/(Fatal error|Uncaught|Parse error|Warning:|Deprecated:)/', $body))) {
+        echo "BOT ERROR (HTTP $code): " . substr((string) $body, 0, 1500) . "\n";
+        $GLOBALS['mb']['fail']++;
+    }
+    return mb_calls_since($offset);
+}
+
+function mb_from(int $uid, string $first = 'Test'): array
+{
+    return ['id' => $uid, 'is_bot' => false, 'first_name' => $first . $uid, 'username' => 'user' . $uid, 'language_code' => 'fa'];
+}
+
+function mb_text(int $uid, string $text, array $extra = []): array
+{
+    return mb_post_update(['message' => array_merge([
+        'message_id' => random_int(1, 900000),
+        'from' => mb_from($uid),
+        'chat' => ['id' => $uid, 'type' => 'private', 'first_name' => 'Test' . $uid],
+        'date' => time(),
+        'text' => $text,
+    ], $extra)]);
+}
+
+function mb_photo(int $uid, string $caption = ''): array
+{
+    return mb_post_update(['message' => [
+        'message_id' => random_int(1, 900000),
+        'from' => mb_from($uid),
+        'chat' => ['id' => $uid, 'type' => 'private'],
+        'date' => time(),
+        'photo' => [['file_id' => 'PHOTO_' . $uid, 'file_unique_id' => 'p' . $uid, 'width' => 90, 'height' => 90]],
+        'caption' => $caption,
+    ]]);
+}
+
+function mb_document(int $uid, string $name = 'file.txt', string $caption = ''): array
+{
+    return mb_post_update(['message' => [
+        'message_id' => random_int(1, 900000),
+        'from' => mb_from($uid),
+        'chat' => ['id' => $uid, 'type' => 'private'],
+        'date' => time(),
+        'document' => ['file_id' => 'DOC_' . $uid, 'file_unique_id' => 'd' . $uid, 'file_name' => $name],
+        'caption' => $caption,
+    ]]);
+}
+
+function mb_cb(int $uid, string $data, int $messageId = 777): array
+{
+    return mb_post_update(['callback_query' => [
+        'id' => (string) random_int(1, PHP_INT_MAX),
+        'from' => mb_from($uid),
+        'message' => ['message_id' => $messageId, 'chat' => ['id' => $uid, 'type' => 'private'], 'date' => time(), 'text' => 'x'],
+        'chat_instance' => '1',
+        'data' => $data,
+    ]]);
+}
+
+/** Runs one cron job script the way the dispatcher does and returns the Bot API calls it made. */
+function mb_cron(string $job): array
+{
+    $offset = mb_log_size();
+    $out = [];
+    exec('cd ' . escapeshellarg(mb_run() . '/cronbot') . ' && php ' . escapeshellarg($job . '.php') . ' 2>&1', $out, $code);
+    $text = implode("\n", $out);
+    if ($code !== 0 || preg_match('/(Fatal error|Uncaught|Parse error|Warning:|Deprecated:)/', $text)) {
+        echo "CRON $job ERROR ($code): " . substr($text, 0, 1500) . "\n";
+        $GLOBALS['mb']['fail']++;
+    }
+    return mb_calls_since($offset);
+}
+
+/** Texts (and captions) of messages sent in $calls, optionally to one chat. */
+function mb_texts(array $calls, ?int $chat = null): array
+{
+    $t = [];
+    foreach ($calls as $c) {
+        if (!in_array(strtolower($c['method']), ['sendmessage', 'editmessagetext', 'sendphoto', 'senddocument', 'editmessagecaption', 'sendvideo'], true)) {
+            continue;
+        }
+        if ($chat !== null && (string) ($c['params']['chat_id'] ?? '') !== (string) $chat) {
+            continue;
+        }
+        $t[] = (string) ($c['params']['text'] ?? $c['params']['caption'] ?? '');
+    }
+    return $t;
+}
+
+/** Every button (text and callback_data/url) in the messages of $calls. */
+function mb_buttons(array $calls, ?int $chat = null): array
+{
+    $b = [];
+    foreach ($calls as $c) {
+        if ($chat !== null && (string) ($c['params']['chat_id'] ?? '') !== (string) $chat) {
+            continue;
+        }
+        $markup = json_decode((string) ($c['params']['reply_markup'] ?? ''), true);
+        foreach (['inline_keyboard', 'keyboard'] as $k) {
+            foreach ((array) ($markup[$k] ?? []) as $row) {
+                foreach ((array) $row as $btn) {
+                    $b[] = ['text' => strip_tags((string) ($btn['text'] ?? '')), 'data' => $btn['callback_data'] ?? ($btn['url'] ?? ($btn['web_app']['url'] ?? ''))];
+                }
+            }
+        }
+    }
+    return $b;
+}
+
+function mb_has_button(array $calls, string $dataPrefix, ?int $chat = null): bool
+{
+    foreach (mb_buttons($calls, $chat) as $b) {
+        if (is_string($b['data']) && strncmp($b['data'], $dataPrefix, strlen($dataPrefix)) === 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function mb_contains(array $texts, string $needle): bool
+{
+    foreach ($texts as $t) {
+        if (mb_stripos(strip_tags($t), $needle) !== false || mb_stripos($t, $needle) !== false) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function mb_check(string $name, bool $ok, string $detail = ''): void
+{
+    $GLOBALS['mb']['count']++;
+    if (!$ok) {
+        $GLOBALS['mb']['fail']++;
+        echo "FAIL $name" . ($detail !== '' ? "\n  $detail" : '') . "\n";
+    }
+}
+
+/** PHP errors the bot wrote to its error logs since setup. */
+function mb_php_errors(): array
+{
+    $errors = [];
+    foreach ([mb_run() . '/error_log', mb_run() . '/cronbot/error_log'] as $f) {
+        if (!is_file($f)) {
+            continue;
+        }
+        foreach (file($f) as $line) {
+            if (preg_match('/PHP (Fatal|Parse|Warning|Deprecated|Notice)|Uncaught/', $line)) {
+                $errors[] = trim($line);
+            }
+        }
+    }
+    return array_values(array_unique($errors));
+}
+
+/** Adds a Manifold panel row pointing at the fake panel, with the defaults the bot's own add-panel flow uses. */
+function mb_add_manifold_panel(string $name = 'Manifold DE', array $extra = []): string
+{
+    $price = json_encode(['f' => '4000', 'n' => '4000', 'n2' => '4000']);
+    $main = json_encode(['f' => '1', 'n' => '1', 'n2' => '1']);
+    $max = json_encode(['f' => '1000', 'n' => '1000', 'n2' => '1000']);
+    $row = array_merge([
+        'code_panel' => bin2hex(random_bytes(2)),
+        'name_panel' => $name,
+        'sublink' => 'onsublink',
+        'config' => 'offconfig',
+        'MethodUsername' => 'numericIdRandom',
+        'TestAccount' => 'ONTestAccount',
+        'status' => 'active',
+        'limit_panel' => 'unlimited',
+        'namecustom' => 'none',
+        'Methodextend' => 'resetVolumeTime',
+        'type' => 'manifold',
+        'conecton' => 'offconecton',
+        'inboundid' => '1',
+        'agent' => 'all',
+        'inbound_deactive' => '1',
+        'inboundstatus' => 'offinbounddisable',
+        'url_panel' => 'http://127.0.0.1:' . MB_PORT_MF,
+        'linksubx' => 'http://127.0.0.1:' . MB_PORT_MF,
+        'username_panel' => 'api',
+        'password_panel' => 'test-token',
+        'time_usertest' => '1',
+        'val_usertest' => '100',
+        'priceextravolume' => $price,
+        'priceextratime' => $price,
+        'pricecustomvolume' => $price,
+        'pricecustomtime' => $price,
+        'mainvolume' => $main,
+        'maxvolume' => $max,
+        'maintime' => $main,
+        'maxtime' => $max,
+        'status_extend' => 'on_extend',
+        'subvip' => 'offsubvip',
+        'changeloc' => 'offchangeloc',
+        'customvolume' => json_encode(['f' => '0', 'n' => '0', 'n2' => '0']),
+        'on_hold_test' => '1',
+        'version_panel' => '0',
+    ], $extra);
+    mb_q('INSERT INTO marzban_panel (' . implode(',', array_map(fn($c) => "`$c`", array_keys($row))) . ') VALUES (' . implode(',', array_fill(0, count($row), '?')) . ')', array_values($row));
+    mb_q('UPDATE marzban_panel SET display_order = id');
+    return $row['code_panel'];
+}
+
+/** Adds a product the way the web panel does; returns its code. */
+function mb_add_product(string $panelName, string $name = 'Plan 30GB', int $price = 100000, int $gb = 30, int $days = 30, string $agent = 'f'): string
+{
+    $code = bin2hex(random_bytes(3));
+    mb_q("INSERT INTO product (name_product,code_product,price_product,Volume_constraint,Service_time,Location,agent,data_limit_reset,note,category,hide_panel,one_buy_status) VALUES (?,?,?,?,?,?,?,'no_reset','','','{}','0')", [$name, $code, (string) $price, (string) $gb, (string) $days, $panelName, $agent]);
+    return $code;
+}
+
+function mb_done(): void
+{
+    $errors = mb_php_errors();
+    foreach ($errors as $e) {
+        echo "PHP ERROR: $e\n";
+    }
+    $fail = $GLOBALS['mb']['fail'] + count($errors);
+    echo $fail === 0 ? "ok: {$GLOBALS['mb']['count']} checks\n" : "$fail problems in {$GLOBALS['mb']['count']} checks\n";
+    exit($fail === 0 ? 0 : 1);
+}

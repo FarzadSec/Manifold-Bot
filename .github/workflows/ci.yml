@@ -34,3 +34,23 @@ jobs:
       - name: Language layers load
         run: |
           php -r 'foreach (["fa","en"] as $l) { $a = require "manifold/lang/$l.php"; if (!is_array($a) || empty($a["manifold"]["delivery"])) { fwrite(STDERR, "bad $l\n"); exit(1); } } echo "ok\n";'
+
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: curl, mbstring, zip, gd, sodium, pdo_mysql
+          tools: composer
+
+      - name: Start MySQL
+        run: |
+          sudo systemctl start mysql
+          mysql -uroot -proot -e "CREATE USER 'mbot'@'localhost' IDENTIFIED BY 'mbotpass'; GRANT ALL ON *.* TO 'mbot'@'localhost'; FLUSH PRIVILEGES;"
+
+      - name: End-to-end tests (fake Bot API and fake Manifold panel)
+        run: tests/integration/run.sh
