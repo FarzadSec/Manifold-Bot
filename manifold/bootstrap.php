@@ -9,3 +9,4 @@ require_once __DIR__ . '/src/Delivery.php';
 require_once __DIR__ . '/src/Growth.php';
 require_once __DIR__ . '/src/Retention.php';
 require_once __DIR__ . '/src/Audience.php';
+require_once __DIR__ . '/src/PersonalCode.php';

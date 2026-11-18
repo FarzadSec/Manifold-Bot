@@ -1723,6 +1723,11 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         sendmessage($from_id, $textbotlang['users']['Discount']['notcode'], $backuser, 'HTML');
         return;
     }
+    // Manifold Bot: a personal code works only for its owner.
+    if (!ManifoldPersonalCode::allowed((string) $text, $from_id)) {
+        sendmessage($from_id, ManifoldGrowth::t('codeNotYours'), $backuser, 'HTML');
+        return;
+    }
     $stmt = $pdo->prepare("SELECT * FROM discountsell WHERE (code_product = :code_product OR code_product = 'all') AND (code_panel = :code_panel OR code_panel = '/all') AND codeDiscount = :codeDiscount AND (agent = :agent OR agent = 'allusers') AND (type = 'all' OR type = 'extend')");
     $stmt->bindParam(':code_product', $userdate['code_product'], PDO::PARAM_STR);
     $stmt->bindParam(':code_panel', $marzban_list_get['code_panel'], PDO::PARAM_STR);
@@ -4364,6 +4369,11 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $marzban_list_get = select("marzban_panel", "*", "name_panel", $userdate['name_panel'], "select");
     if (!rowExists("discountsell", "codeDiscount", $text)) {
         sendmessage($from_id, $textbotlang['users']['Discount']['notcode'], $backuser, 'HTML');
+        return;
+    }
+    // Manifold Bot: a personal code works only for its owner.
+    if (!ManifoldPersonalCode::allowed((string) $text, $from_id)) {
+        sendmessage($from_id, ManifoldGrowth::t('codeNotYours'), $backuser, 'HTML');
         return;
     }
     $stmt = $pdo->prepare("SELECT * FROM discountsell WHERE (code_product = :code_product OR code_product = 'all') AND (code_panel = :code_panel OR code_panel = '/all') AND codeDiscount = :codeDiscount AND (agent = :agent OR agent = 'allusers') AND (type = 'all' OR type = 'buy')");

@@ -77,9 +77,12 @@ $c = mb_cron('NoticationsService');
 mb_check('win-back day 3', mb_contains($sentTo($c), 'جای‌تان خالی') && mb_has_button($c, 'buy', $u), json_encode($sentTo($c), JSON_UNESCAPED_UNICODE));
 $c = mb_cron('NoticationsService');
 mb_check('win-back once', count($sentTo($c)) === 0);
+mb_setting('winback_pct', '20', 'growth');
 mb_q('UPDATE manifold_reminder SET removed_at = ? WHERE id_invoice = ?', [time() - 11 * 86400, $inv['id_invoice']]);
 $c = mb_cron('NoticationsService');
 mb_check('win-back day 10', mb_contains($sentTo($c), 'جای‌تان خالی'));
+$wcode = (string) mb_one("SELECT code FROM manifold_personal_code WHERE id_user = ? AND reason = 'winback'", [$u]);
+mb_check('win-back personal code', $wcode !== '' && mb_contains($sentTo($c), $wcode) && mb_one('SELECT price FROM discountsell WHERE codeDiscount = ?', [$wcode]) === '20');
 mb_check('win-back done', (int) mb_one('SELECT done FROM manifold_reminder WHERE id_invoice = ?', [$inv['id_invoice']]) === 1);
 
 // A customer with a live service gets no win-back.

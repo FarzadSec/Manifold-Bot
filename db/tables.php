@@ -31,4 +31,5 @@ return [
     'manifold_profile',
     'manifold_account',
     'manifold_reminder',
+    'manifold_personal_code',
 ];

@@ -18,6 +18,8 @@ $textbotlang = languagechange();
     if (!in_array($get_username_Check['status'],['active','on_hold',"Unsuccessful","disabled"])) {
             $ManagePanel->RemoveUser($result['Service_location'],$resultt);
         update("invoice","status","disabled","username",$resultt);
+        // Manifold Bot: follow-ups for people who tested and did not buy.
+        ManifoldRetention::testEnded($result);
         if(intval($user['status_cron']) != 0){
          $Response = json_encode([
         'inline_keyboard' => [
@@ -31,3 +33,6 @@ $textbotlang = languagechange();
         }
     }
 }
+// Manifold Bot: follow-ups after a test, and old unused personal codes.
+ManifoldRetention::testFollowUps();
+ManifoldPersonalCode::cleanup();

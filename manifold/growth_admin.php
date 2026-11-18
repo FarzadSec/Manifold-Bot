@@ -18,6 +18,7 @@ if (!class_exists('ManifoldGrowthAdmin')) {
                 'winback_days' => 'list', 'winback_pct' => 'int', 'winback_hours' => 'int',
                 'noconn_hours' => 'int',
             ],
+            'test' => ['test_follow' => 'list', 'test_pct' => 'int', 'test_hours' => 'int'],
         ];
 
         /** Extra pages: page => [label key, callable(int $chatId, int $messageId, string $arg): bool]. */

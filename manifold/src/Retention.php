@@ -148,7 +148,7 @@ final class ManifoldRetention
         if (!$steps) {
             return;
         }
-        $st = $pdo->prepare('SELECT * FROM manifold_reminder WHERE removed_at > 0 AND done = 0 ORDER BY updated_at LIMIT ' . intval($limit));
+        $st = $pdo->prepare("SELECT * FROM manifold_reminder WHERE kind = 'service' AND removed_at > 0 AND done = 0 ORDER BY updated_at LIMIT " . intval($limit));
         $st->execute();
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $state = self::decode($row);
@@ -156,7 +156,7 @@ final class ManifoldRetention
             $user = select('user', '*', 'id', $row['id_user'], 'select', ['cache' => false]);
             // Only the latest deleted service of a customer speaks, and only while they
             // have no live service; a blocked or muted customer gets nothing.
-            $newer = $pdo->prepare('SELECT COUNT(*) FROM manifold_reminder WHERE id_user = ? AND removed_at > ?');
+            $newer = $pdo->prepare("SELECT COUNT(*) FROM manifold_reminder WHERE kind = 'service' AND id_user = ? AND removed_at > ?");
             $newer->execute([$row['id_user'], $row['removed_at']]);
             if (!is_array($user) || ($user['User_Status'] ?? '') === 'block' || intval($user['status_cron'] ?? 1) === 0
                 || (int) $newer->fetchColumn() > 0 || self::hasLiveService((string) $row['id_user'])) {
@@ -194,6 +194,77 @@ final class ManifoldRetention
             }
             self::save($state);
         }
+    }
+
+    /** The test-account cron ended this test: follow-ups may follow. */
+    public static function testEnded(array $invoice): void
+    {
+        $state = self::state((string) $invoice['id_invoice'], (string) $invoice['id_user']);
+        if ((int) $state['removed_at'] > 0) {
+            return;
+        }
+        $state['kind'] = 'test';
+        $state['removed_at'] = time();
+        $state['winback'] = [];
+        $state['done'] = 0;
+        self::save($state);
+    }
+
+    /** Follow-ups after a test ended, for people who have not bought anything. */
+    public static function testFollowUps(int $limit = 40): void
+    {
+        global $pdo;
+        $steps = array_reverse(array_filter(ManifoldGrowth::numbers('test_follow'), fn($h) => $h > 0));
+        if (!$steps) {
+            return;
+        }
+        $st = $pdo->prepare("SELECT * FROM manifold_reminder WHERE kind = 'test' AND removed_at > 0 AND done = 0 ORDER BY updated_at LIMIT " . intval($limit));
+        $st->execute();
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $state = self::decode($row);
+            $user = select('user', '*', 'id', $row['id_user'], 'select', ['cache' => false]);
+            if (!is_array($user) || ($user['User_Status'] ?? '') === 'block' || intval($user['status_cron'] ?? 1) === 0 || self::hasPaid((string) $row['id_user'])) {
+                $state['done'] = 1;
+                self::save($state);
+                continue;
+            }
+            $hoursGone = (time() - (int) $row['removed_at']) / 3600;
+            $due = null;
+            foreach ($steps as $h) {
+                if (!in_array((string) $h, $state['winback'], true) && $hoursGone >= $h) {
+                    $due = $h;
+                }
+            }
+            if ($due !== null) {
+                $text = ManifoldGrowth::t('testFollow');
+                $pct = ManifoldGrowth::int('test_pct');
+                if ($pct > 0) {
+                    $code = ManifoldPersonalCode::issue((string) $row['id_user'], $pct, ManifoldGrowth::int('test_hours'), 'test', 'buy');
+                    if ($code !== null) {
+                        $text .= "\n\n" . ManifoldPersonalCode::line($code, $pct, ManifoldGrowth::int('test_hours'));
+                    }
+                }
+                self::send(['id_user' => $row['id_user'], 'bottype' => null], $text, json_encode(['inline_keyboard' => [[['text' => ManifoldGrowth::t('btnBuyNew'), 'callback_data' => 'buy']]]], JSON_UNESCAPED_UNICODE));
+                foreach ($steps as $h) {
+                    if ($h <= $due && !in_array((string) $h, $state['winback'], true)) {
+                        $state['winback'][] = (string) $h;
+                    }
+                }
+            }
+            if (count($state['winback']) >= count($steps)) {
+                $state['done'] = 1;
+            }
+            self::save($state);
+        }
+    }
+
+    /** Has this user ever paid for a service? */
+    public static function hasPaid(string $userId): bool
+    {
+        global $pdo;
+        $st = $pdo->prepare("SELECT COUNT(*) FROM invoice WHERE id_user = ? AND name_product != ? AND Status NOT IN ('unpaid', 'Unsuccessful')");
+        $st->execute([$userId, ManifoldAudience::testName()]);
+        return (int) $st->fetchColumn() > 0;
     }
 
     public static function hasLiveService(string $userId): bool
@@ -258,6 +329,7 @@ final class ManifoldRetention
         return [
             'id_invoice' => $invoiceId,
             'id_user' => $userId,
+            'kind' => 'service',
             'period_limit' => -1,
             'period_expire' => -1,
             'sent' => ['v' => [], 'd' => [], 'again' => [], 'why' => ''],
@@ -281,13 +353,14 @@ final class ManifoldRetention
     private static function save(array $state): void
     {
         global $pdo;
-        $pdo->prepare('INSERT INTO manifold_reminder (id_invoice, id_user, period_limit, period_expire, sent, ended_at, removed_at, winback, done, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE period_limit = VALUES(period_limit), period_expire = VALUES(period_expire), sent = VALUES(sent),
+        $pdo->prepare('INSERT INTO manifold_reminder (id_invoice, id_user, kind, period_limit, period_expire, sent, ended_at, removed_at, winback, done, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE kind = VALUES(kind), period_limit = VALUES(period_limit), period_expire = VALUES(period_expire), sent = VALUES(sent),
             ended_at = VALUES(ended_at), removed_at = VALUES(removed_at), winback = VALUES(winback), done = VALUES(done), updated_at = VALUES(updated_at)')
             ->execute([
                 $state['id_invoice'],
                 $state['id_user'],
+                (string) ($state['kind'] ?? 'service'),
                 (int) $state['period_limit'],
                 (int) $state['period_expire'],
                 json_encode($state['sent'], JSON_UNESCAPED_UNICODE),
