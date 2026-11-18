@@ -47,6 +47,12 @@ class ServiceMonitor
             if (!is_array($data))
                 continue;
             $result = false;
+            // Manifold Bot: several reminders, an end-of-service message and win-back
+            // (manifold/src/Retention.php) replace the single volume and time warnings.
+            if (ManifoldRetention::enabled()) {
+                ManifoldRetention::check($data['invoice'], $data['user'], $data['userData'], (array) $this->status_cron, $this->setting);
+                $check_send = ['volume' => true, 'time' => true];
+            }
             if (!$check_send['volume']) {
                 if ($this->status_cron['volume'])
                     $result = $this->checkVolumeThreshold($data['invoice'], $data['user'], $data['userData'], $invoice['username']);
@@ -149,7 +155,8 @@ class ServiceMonitor
             $this->Panel->RemoveUser($invoice['Service_location'], $username);
             $message = sprintf($this->textBotLang['users']['notify']['serviceDeleted'], $invoice['username']);
             $reportMessage = sprintf($this->textBotLang['users']['notify']['deleteInfo'], $invoice['username'], $statusText, $daysRemaining, $remainingVolume);
-            $this->send_notifactions($invoice, $user, $message, false, $invoice['bottype']);
+            $this->send_notifactions($invoice, $user, $message, 'deleted', $invoice['bottype']);
+            ManifoldRetention::removed($invoice);
             $this->sendReportNotification($reportMessage);
         }
     }
@@ -192,7 +199,8 @@ class ServiceMonitor
             $this->Panel->RemoveUser($invoice['Service_location'], $username);
             $message = sprintf($this->textBotLang['users']['notify']['serviceDeleted2'], $username);
             $reportMessage = sprintf($this->textBotLang['users']['notify']['volumeDeleteInfo'], $username, $statusText, $daysRemaining, $remainingVolume, $userData['online_at']);
-            $this->send_notifactions($invoice, $user, $message, false, $invoice['bottype']);
+            $this->send_notifactions($invoice, $user, $message, 'deleted', $invoice['bottype']);
+            ManifoldRetention::removed($invoice);
             $this->sendReportNotification($reportMessage);
         }
     }
@@ -249,6 +257,10 @@ class ServiceMonitor
             return;
         $keyboard = $this->createExtendServiceKeyboard($invoice['id_invoice']);
         $keyboard = $keyboard_active ? $keyboard : null;
+        // Manifold Bot: the "deleted" message carries a buy button.
+        if ($keyboard_active === 'deleted') {
+            $keyboard = ManifoldRetention::deletedKeyboard();
+        }
         sendmessage($invoice['id_user'], $message, $keyboard, 'HTML', $bot_token);
     }
 
@@ -289,3 +301,5 @@ class ServiceMonitor
 // Execute the volume monitoring
 $volumeMonitor = new ServiceMonitor();
 $volumeMonitor->RunNotifactions();
+// Manifold Bot: "come back" messages after a deletion.
+ManifoldRetention::winback();

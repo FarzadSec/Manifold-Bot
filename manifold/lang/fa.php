@@ -229,4 +229,4 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
             'btnDonate' => '📦 سورس Manifold Bot',
         ],
     ],
-]);
+], require __DIR__ . '/growth.fa.php');

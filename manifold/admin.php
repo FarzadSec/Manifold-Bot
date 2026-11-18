@@ -359,6 +359,11 @@ if (!function_exists('mf_look_page')) {
 
 // --- entry points ----------------------------------------------------------
 
+// The growth centre: reminders, follow-ups, referral, cashback and the rest.
+if ((include __DIR__ . '/growth_admin.php') === true) {
+    return true;
+}
+
 // Moving an existing panel's services onto Manifold: /tomanifold from that panel's page.
 // Once Manifold has imported the panel's users (same names), the panel row is pointed at
 // Manifold and every service on it is served from there.

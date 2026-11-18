@@ -3,7 +3,7 @@
 // Chinese until those have their own file. Laid over lang/<lang>.php before the admin's
 // own edits, like manifold/lang/fa.php.
 
-return [
+return array_replace_recursive([
     'manifold' => [
         'admin' => [
             'askUrl' => "🌐 Send the Manifold panel's address with its base path.\nExample: <code>https://panel.example.com:2053/mpanel</code>\n\nIt is the address you open the panel's login page with.",
@@ -167,4 +167,4 @@ If every service was found, press the button below.',
             'btnDonate' => '📦 Manifold Bot source',
         ],
     ],
-];
+], require __DIR__ . '/growth.en.php');

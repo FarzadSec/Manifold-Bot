@@ -416,6 +416,66 @@ function mb_add_product(string $panelName, string $name = 'Plan 30GB', int $pric
     return $code;
 }
 
+/** Changes an account on the fake panel: client fields, and "used" / "lastOnline" (ms). */
+function mb_mf_set(string $email, array $client = [], ?int $used = null, ?int $lastOnline = null): void
+{
+    $fp = fopen(mb_mf_state(), 'c+');
+    flock($fp, LOCK_EX);
+    $state = json_decode((string) stream_get_contents($fp), true) ?: ['clients' => []];
+    if (isset($state['clients'][$email])) {
+        $state['clients'][$email]['client'] = array_merge($state['clients'][$email]['client'], $client);
+        if ($used !== null) {
+            $state['clients'][$email]['used'] = $used;
+        }
+        if ($lastOnline !== null) {
+            $state['clients'][$email]['lastOnline'] = $lastOnline;
+        }
+    }
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
+    flock($fp, LOCK_UN);
+    fclose($fp);
+}
+
+function mb_mf_client(string $email): ?array
+{
+    $state = json_decode((string) @file_get_contents(mb_mf_state()), true);
+    return $state['clients'][$email] ?? null;
+}
+
+/** Puts the fake panel down (true) or back up (false). */
+function mb_mf_down(bool $down): void
+{
+    $down ? touch(mb_mf_state() . '.down') : @unlink(mb_mf_state() . '.down');
+}
+
+/** Buys $productCode for $uid from the wallet and returns the new invoice row. */
+function mb_buy(int $uid, string $productCode, int $balance = 1000000): array
+{
+    if (!mb_one('SELECT id FROM user WHERE id = ?', [$uid])) {
+        mb_text($uid, '/start');
+    }
+    mb_q('UPDATE user SET Balance = ? WHERE id = ?', [$balance, $uid]);
+    mb_cb($uid, 'buy');
+    mb_cb($uid, 'prodcutservice_' . $productCode);
+    mb_cb($uid, 'confirmandgetservice');
+    $rows = mb_q('SELECT * FROM invoice WHERE id_user = ? ORDER BY time_sell DESC', [$uid]);
+    return $rows[0] ?? [];
+}
+
+const MB_GB = 1073741824;
+
+/** Sets up the report group and its topics, which the admin panel requires before it opens. */
+function mb_admin_ready(): void
+{
+    mb_setting('Channel_Report', '-1001234567890');
+    $i = 10;
+    foreach (['backupfile', 'buyreport', 'errorreport', 'otherreport', 'otherservice', 'paymentreport', 'porsantreport', 'reportcron', 'reportnight', 'reporttest'] as $t) {
+        mb_setting($t, (string) $i++, 'topic');
+    }
+}
+
 function mb_done(): void
 {
     $errors = mb_php_errors();

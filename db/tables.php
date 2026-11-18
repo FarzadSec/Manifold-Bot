@@ -30,4 +30,5 @@ return [
     // Manifold Bot
     'manifold_profile',
     'manifold_account',
+    'manifold_reminder',
 ];
