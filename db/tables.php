@@ -34,4 +34,6 @@ return [
     'manifold_personal_code',
     'manifold_adlink',
     'manifold_adlink_user',
+    'manifold_gateway',
+    'manifold_gateway_payment',
 ];

@@ -1775,7 +1775,9 @@ elseif ($datain == "systemsms") {
         return;
     }
     DirectPayment($order_id);
-    $pricecashback = config_get('pay', "chashbackcart");
+    // Manifold Bot: a payment through an admin-defined gateway gets that gateway's cashback.
+    $mgGateway = ManifoldGateways::forOrder((string) $order_id);
+    $pricecashback = $mgGateway !== null ? (string) intval($mgGateway['cashback']) : config_get('pay', "chashbackcart");
     $Balance_id = select("user", "*", "id", $Payment_report['id_user'], "select");
     if ($pricecashback != "0") {
         $result = ($Payment_report['price'] * $pricecashback) / 100;

@@ -441,6 +441,10 @@ if ($user['joinchannel'] != "active") {
         }
     }
 }
+// Manifold Bot: a payment through one of the admin's own gateways.
+if (is_string($datain) && preg_match('/^mgw_(\d+)$/', $datain, $mgwMatch) && ManifoldGateways::choose((int) $mgwMatch[1])) {
+    return;
+}
 if ($text == "/start" || $datain == "start" || $text == "start") {
     sendmessage($from_id, $textbotlang['users']['text_start'], $keyboard, "html");
     update("user", "Processing_value", "0", "id", $from_id);
@@ -5880,7 +5884,9 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     update("payment_report", "at_updated", $dateacc, "id_order", $PaymentReport['id_order']);
 } elseif ($user['step'] == "cart_to_cart_user") {
     $format_balance = number_format($user['Balance'], 0);
-    if (!$photo or isset($update['message']['media_group_id'])) {
+    // Manifold Bot: an admin-defined gateway also takes a file as the receipt.
+    $mgReceiptDoc = !$photo && $document && ManifoldGateways::forOrder((string) $user['Processing_value']) !== null;
+    if ((!$photo && !$mgReceiptDoc) or isset($update['message']['media_group_id'])) {
         sendmessage($from_id, $textbotlang['users']['Balance']['onlyOneImage'], null, 'HTML');
         return;
     }
@@ -5968,16 +5974,26 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentBalance2'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $format_price_cart);
         sendmessage($from_id, $textbotlang['users']['Balance']['sendReceipt'], $keyboard, 'HTML');
     }
+    $textsendrasid .= ManifoldGateways::adminNote((string) $PaymentReport['id_order']);
     foreach ($admin_ids as $id_admin) {
         $adminrulecheck = select("admin", "*", "id_admin", $id_admin, "select");
         if ($adminrulecheck['rule'] == "support")
             continue;
-        telegram('sendphoto', [
-            'chat_id' => $id_admin,
-            'photo' => $photoid,
-            'caption' => $caption,
-            'parse_mode' => "HTML",
-        ]);
+        if ($mgReceiptDoc) {
+            telegram('senddocument', [
+                'chat_id' => $id_admin,
+                'document' => $fileid,
+                'caption' => $caption,
+                'parse_mode' => "HTML",
+            ]);
+        } else {
+            telegram('sendphoto', [
+                'chat_id' => $id_admin,
+                'photo' => $photoid,
+                'caption' => $caption,
+                'parse_mode' => "HTML",
+            ]);
+        }
         sendmessage($id_admin, $textsendrasid, $Confirm_pay, 'HTML');
     }
     update("payment_report", "payment_Status", "waiting", "id_order", $PaymentReport['id_order']);

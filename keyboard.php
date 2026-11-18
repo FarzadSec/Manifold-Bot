@@ -371,6 +371,10 @@ if (intval($paymentsstartelegram) == 1) {
 $step_payment['inline_keyboard'][] = [
     ['text' => $textbotlang['keyboard']['closeList'], 'callback_data' => "colselist"]
 ];
+// Manifold Bot: display rules for every gateway, and the admin's own gateways.
+require_once __DIR__ . '/manifold/src/Growth.php';
+require_once __DIR__ . '/manifold/src/Gateways.php';
+$step_payment = ManifoldGateways::filterKeyboard($step_payment, $users ?? null);
 $step_payment = json_encode($step_payment);
 $keyboardhelpadmin = json_encode([
     'keyboard' => [

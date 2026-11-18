@@ -241,6 +241,163 @@ if (!isset(ManifoldGrowthAdmin::$extra['ads'])) {
     }];
 }
 
+// The admin's own payment gateways and display rules for all gateways.
+if (!isset(ManifoldGrowthAdmin::$extra['gw'])) {
+    ManifoldGrowthAdmin::$extra['gw'] = ['page_gw', function (int $chat, int $msg, string $arg): bool {
+        global $text, $backadmin, $keyboardadmin, $textbotlang, $photoid, $fileid, $caption, $update;
+        $labels = ['cart_to_offline' => 'cartToCart', 'plisio' => 'nowPayment', 'nowpayment' => 'cryptoPayment', 'digitaltron' => 'nowPaymentTron',
+            'iranpay1' => 'iranPay2', 'iranpay2' => 'iranPay3', 'iranpay3' => 'iranPay1', 'iranpay4' => 'iranPay4', 'aqayepardakht' => 'aqayePardakht',
+            'zarinpal' => 'zarinPal', 'variza' => 'variza', 'paymentnotverify' => 'paymentNotVerify', 'startelegrams' => 'starTelegram'];
+        $ruleText = function (int $p, int $d): string {
+            return ($p <= 0 && $d <= 0) ? ManifoldGrowth::t('gwRuleNone') : ManifoldGrowth::t('gwRule', ['{p}' => $p, '{d}' => $d]);
+        };
+        $list = function (bool $edit) use ($chat, $msg, $ruleText) {
+            $lines = ['<b>' . ManifoldGrowth::t('page_gw') . '</b>', '', ManifoldGrowth::t('gwHint')];
+            $kb = [];
+            foreach (ManifoldGateways::all() as $g) {
+                $lines[] = '';
+                $lines[] = ManifoldGrowth::t('gwLine', [
+                    '{on}' => (int) $g['enabled'] === 1 ? '✅' : '⬜️',
+                    '{name}' => htmlspecialchars((string) $g['name'], ENT_NOQUOTES),
+                    '{min}' => ManifoldGrowth::money((int) $g['min_amount']),
+                    '{max}' => (int) $g['max_amount'] > 0 ? ManifoldGrowth::money((int) $g['max_amount']) : '∞',
+                    '{cb}' => (int) $g['cashback'],
+                    '{rule}' => $ruleText((int) $g['min_pay'], (int) $g['min_days']),
+                    '{media}' => $g['media_type'] !== 'none' && $g['media_id'] !== '' ? '📎' : '',
+                ]);
+                $kb[] = [
+                    ['text' => ((int) $g['enabled'] === 1 ? '✅ ' : '⬜️ ') . mb_substr((string) $g['name'], 0, 20), 'callback_data' => 'mg:x:gw:t:' . $g['id']],
+                    ['text' => '⚙️', 'callback_data' => 'mg:x:gw:s:' . $g['id']],
+                    ['text' => '📝', 'callback_data' => 'mg:x:gw:i:' . $g['id']],
+                    ['text' => '🗑', 'callback_data' => 'mg:x:gw:d:' . $g['id']],
+                ];
+            }
+            $kb[] = [['text' => ManifoldGrowth::t('btnGwNew'), 'callback_data' => 'mg:x:gw:new']];
+            $kb[] = [['text' => ManifoldGrowth::t('btnGwRules'), 'callback_data' => 'mg:x:gw:rules']];
+            $kb[] = [['text' => ManifoldGrowth::t('btnBack'), 'callback_data' => 'mg:h']];
+            $body = implode("\n", $lines);
+            $markup = json_encode(['inline_keyboard' => $kb], JSON_UNESCAPED_UNICODE);
+            $edit ? Editmessagetext($chat, $msg, $body, $markup) : sendmessage($chat, $body, $markup, 'HTML');
+        };
+        $rules = function (bool $edit) use ($chat, $msg, $labels, $ruleText, $textbotlang) {
+            $kb = [];
+            foreach ($labels as $key => $label) {
+                [$p, $d] = ManifoldGateways::rule($key);
+                $kb[] = [['text' => ($textbotlang['textbot'][$label] ?? $key) . ' · ' . strip_tags($ruleText($p, $d)), 'callback_data' => 'mg:x:gw:r:' . $key]];
+            }
+            $kb[] = [['text' => ManifoldGrowth::t('btnBack'), 'callback_data' => 'mg:x:gw']];
+            $body = '<b>' . ManifoldGrowth::t('btnGwRules') . "</b>\n\n" . ManifoldGrowth::t('gwRulesHint');
+            $markup = json_encode(['inline_keyboard' => $kb], JSON_UNESCAPED_UNICODE);
+            $edit ? Editmessagetext($chat, $msg, $body, $markup) : sendmessage($chat, $body, $markup, 'HTML');
+        };
+        $done = function () use ($chat, $keyboardadmin) {
+            step('home', $chat);
+            sendmessage($chat, ManifoldGrowth::t('pageSaved'), $keyboardadmin, 'HTML');
+        };
+        // Steps.
+        if ($arg === 'step:mgx_gw_name') {
+            $name = trim((string) $text);
+            if ($name === '' || mb_strlen($name) > 60) {
+                sendmessage($chat, ManifoldGrowth::t('badValue'), $backadmin, 'HTML');
+                return true;
+            }
+            $id = ManifoldGateways::create($name);
+            step('mgx_gw_i_' . $id, $chat);
+            sendmessage($chat, ManifoldGrowth::t('askGwInstructions'), $backadmin, 'HTML');
+            return true;
+        }
+        if (preg_match('/^step:mgx_gw_i_(\d+)$/', $arg, $m)) {
+            $fields = null;
+            if (!empty($update['message']['photo'])) {
+                $fields = ['media_type' => 'photo', 'media_id' => (string) $photoid, 'instructions' => (string) $caption];
+            } elseif (!empty($update['message']['document'])) {
+                $fields = ['media_type' => 'document', 'media_id' => (string) $fileid, 'instructions' => (string) $caption];
+            } elseif (trim((string) $text) !== '') {
+                $fields = ['media_type' => 'none', 'media_id' => '', 'instructions' => trim((string) ($update['message']['text'] ?? $text))];
+            }
+            if ($fields === null) {
+                sendmessage($chat, ManifoldGrowth::t('badValue'), $backadmin, 'HTML');
+                return true;
+            }
+            ManifoldGateways::update((int) $m[1], $fields);
+            $g = ManifoldGateways::find((int) $m[1]);
+            if ($g !== null && (int) $g['enabled'] === 0 && (int) $g['created_at'] > time() - 3600 && (int) $g['min_amount'] === 0 && (int) $g['max_amount'] === 0) {
+                step('mgx_gw_s_' . $m[1], $chat);
+                sendmessage($chat, ManifoldGrowth::t('askGwSettings', ['{value}' => '0,0,0,0,0']), $backadmin, 'HTML');
+                return true;
+            }
+            $done();
+            $list(false);
+            return true;
+        }
+        if (preg_match('/^step:mgx_gw_s_(\d+)$/', $arg, $m)) {
+            $parts = array_map('trim', explode(',', convertDigits((string) $text)));
+            if (count($parts) !== 5 || array_filter($parts, fn($p) => !preg_match('/^\d{1,12}$/', $p))) {
+                sendmessage($chat, ManifoldGrowth::t('badValue'), $backadmin, 'HTML');
+                return true;
+            }
+            [$min, $max, $cb, $mp, $md] = array_map('intval', $parts);
+            if (($max > 0 && $max < $min) || $cb > 100) {
+                sendmessage($chat, ManifoldGrowth::t('badValue'), $backadmin, 'HTML');
+                return true;
+            }
+            $g = ManifoldGateways::find((int) $m[1]);
+            $fields = ['min_amount' => $min, 'max_amount' => $max, 'cashback' => $cb, 'min_pay' => $mp, 'min_days' => $md];
+            if ($g !== null && (int) $g['enabled'] === 0 && (int) $g['created_at'] > time() - 3600) {
+                $fields['enabled'] = 1;
+            }
+            ManifoldGateways::update((int) $m[1], $fields);
+            $done();
+            $list(false);
+            return true;
+        }
+        if (preg_match('/^step:mgx_gw_r_(\w+)$/', $arg, $m)) {
+            $parts = array_map('trim', explode(',', convertDigits((string) $text)));
+            if (count($parts) !== 2 || array_filter($parts, fn($p) => !preg_match('/^\d{1,6}$/', $p)) || !isset($labels[$m[1]])) {
+                sendmessage($chat, ManifoldGrowth::t('badValue'), $backadmin, 'HTML');
+                return true;
+            }
+            ManifoldGateways::setRule($m[1], (int) $parts[0], (int) $parts[1]);
+            $done();
+            $rules(false);
+            return true;
+        }
+        // Buttons.
+        if ($arg === 'new') {
+            step('mgx_gw_name', $chat);
+            sendmessage($chat, ManifoldGrowth::t('askGwName'), $backadmin, 'HTML');
+            return true;
+        }
+        if ($arg === 'rules') {
+            $rules(true);
+            return true;
+        }
+        if (preg_match('/^r:(\w+)$/', $arg, $m) && isset($labels[$m[1]])) {
+            [$p, $d] = ManifoldGateways::rule($m[1]);
+            step('mgx_gw_r_' . $m[1], $chat);
+            sendmessage($chat, ManifoldGrowth::t('askGwRule', ['{value}' => $p . ',' . $d]), $backadmin, 'HTML');
+            return true;
+        }
+        if (preg_match('/^([tsid]):(\d+)$/', $arg, $m) && ($g = ManifoldGateways::find((int) $m[2])) !== null) {
+            if ($m[1] === 't') {
+                ManifoldGateways::update((int) $g['id'], ['enabled' => (int) $g['enabled'] === 1 ? 0 : 1]);
+            } elseif ($m[1] === 'd') {
+                ManifoldGateways::delete((int) $g['id']);
+            } elseif ($m[1] === 's') {
+                step('mgx_gw_s_' . $g['id'], $chat);
+                sendmessage($chat, ManifoldGrowth::t('askGwSettings', ['{value}' => implode(',', [(int) $g['min_amount'], (int) $g['max_amount'], (int) $g['cashback'], (int) $g['min_pay'], (int) $g['min_days']])]), $backadmin, 'HTML');
+                return true;
+            } else {
+                step('mgx_gw_i_' . $g['id'], $chat);
+                sendmessage($chat, ManifoldGrowth::t('askGwInstructions'), $backadmin, 'HTML');
+                return true;
+            }
+        }
+        $list(true);
+        return true;
+    }];
+}
+
 $mgAnswer = function (string $toast = '') use ($callback_query_id) {
     if (!empty($callback_query_id)) {
         telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $toast]);

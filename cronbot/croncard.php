@@ -24,7 +24,8 @@ if (!is_array($list_Exceptions)) {
     $list_Exceptions = [];
 }
 $timecheck = $setting['timeauto_not_verify'] * 60;
-$stmt = $pdo->prepare("SELECT * FROM payment_report WHERE payment_Status = 'waiting' AND (Payment_Method = 'cart to cart' OR Payment_Method = 'arze digital offline') AND bottype IS NULL");
+// Manifold Bot: receipts of admin-defined gateways are always checked by an admin.
+$stmt = $pdo->prepare("SELECT * FROM payment_report WHERE payment_Status = 'waiting' AND (Payment_Method = 'cart to cart' OR Payment_Method = 'arze digital offline') AND bottype IS NULL AND id_order NOT IN (SELECT id_order FROM manifold_gateway_payment)");
 $stmt->execute();
 while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
     if ($row['at_updated'] == null)
