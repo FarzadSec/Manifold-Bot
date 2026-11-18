@@ -46,8 +46,11 @@ final class ManifoldGrowth
         'renew_max_gb' => '0',
         // Happ: a button that adds the subscription to the Happ app.
         'happ_btn' => '1',
-        // Report topic for agents' activity in the report group (0 = none).
-        'agent_topic' => '0',
+        // Telegram Business: answer people who write to the owner's own account.
+        'biz_on' => '0',
+        'biz_hours' => '12',
+        // Proxy (socks5://… or http://…) for each Manifold panel's API: {"<code_panel>": "socks5://…"}.
+        'panel_proxy' => '{}',
     ];
 
     private static ?array $cache = null;

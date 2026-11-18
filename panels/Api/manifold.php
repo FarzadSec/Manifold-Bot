@@ -13,12 +13,16 @@ class ManifoldApi
     private string $base;
     private string $token;
     private int $timeoutMs;
+    private string $proxy = '';
 
     public function __construct(array $panel)
     {
         global $request_exec_timeout;
         $this->base = rtrim(normalizeManifoldUrl((string) ($panel['url_panel'] ?? '')), '/');
         $this->token = trim((string) ($panel['password_panel'] ?? ''));
+        // Manifold Bot: a panel can be reached through a SOCKS5 / HTTP proxy (growth centre).
+        $proxies = function_exists('config_get') ? json_decode((string) config_get('growth', 'panel_proxy', '{}'), true) : [];
+        $this->proxy = is_array($proxies) ? trim((string) ($proxies[(string) ($panel['code_panel'] ?? '')] ?? '')) : '';
         $this->timeoutMs = intval($request_exec_timeout ?? 0) > 0 ? intval($request_exec_timeout) : 20000;
     }
 
@@ -44,6 +48,14 @@ class ManifoldApi
         // other panel types this bot drives.
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+        if ($this->proxy !== '') {
+            curl_setopt($ch, CURLOPT_PROXY, $this->proxy);
+            // The panel's proxy is used even when the environment lists hosts to reach directly.
+            curl_setopt($ch, CURLOPT_NOPROXY, '');
+            if (stripos($this->proxy, 'socks5') === 0) {
+                curl_setopt($ch, CURLOPT_PROXYTYPE, stripos($this->proxy, 'socks5h') === 0 ? CURLPROXY_SOCKS5_HOSTNAME : CURLPROXY_SOCKS5);
+            }
+        }
         if ($body !== null) {
             $headers[] = 'Content-Type: application/json';
             curl_setopt($ch, CURLOPT_POSTFIELDS, is_string($body) ? $body : json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));

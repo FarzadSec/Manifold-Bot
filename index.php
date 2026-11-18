@@ -23,6 +23,11 @@ if (!$webhookSecret['created'] && $webhookSecret['secret'] !== '' && !webhookSec
     die("Unauthorized access");
 if ($is_bot)
     return;
+// Manifold Bot: Telegram Business chats (manifold/src/Business.php).
+if (isset($update['business_message']) || isset($update['business_connection'])) {
+    ManifoldBusiness::handle($update);
+    return;
+}
 $admin_ids = select("admin", "id_admin", null, null, "FETCH_COLUMN");
 if (!is_array($admin_ids)) {
     $admin_ids = [];

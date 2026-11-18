@@ -27,6 +27,7 @@ if (!class_exists('ManifoldGrowthAdmin')) {
             'cash' => ['cashback_tiers' => 'tiers'],
             'outage' => ['outage_on' => 'bool', 'outage_min' => 'int', 'outage_extra' => 'int'],
             'sales' => ['renew_max_days' => 'int', 'renew_max_gb' => 'int', 'join_gift' => 'int', 'happ_btn' => 'bool'],
+            'biz' => ['biz_on' => 'bool', 'biz_hours' => 'int'],
         ];
 
         /** Extra pages: page => [label key, callable(int $chatId, int $messageId, string $arg): bool]. */
@@ -394,6 +395,53 @@ if (!isset(ManifoldGrowthAdmin::$extra['gw'])) {
             }
         }
         $list(true);
+        return true;
+    }];
+}
+
+// A proxy for reaching each Manifold panel.
+if (!isset(ManifoldGrowthAdmin::$extra['proxy'])) {
+    ManifoldGrowthAdmin::$extra['proxy'] = ['page_proxy', function (int $chat, int $msg, string $arg): bool {
+        global $pdo, $text, $backadmin, $keyboardadmin;
+        $proxies = json_decode(ManifoldGrowth::get('panel_proxy'), true);
+        $proxies = is_array($proxies) ? $proxies : [];
+        $panels = $pdo->query("SELECT code_panel, name_panel FROM marzban_panel WHERE type = 'manifold' ORDER BY display_order, id")->fetchAll(PDO::FETCH_ASSOC);
+        $names = array_column($panels, 'name_panel', 'code_panel');
+        if (preg_match('/^step:mgx_proxy_(\w+)$/', $arg, $m) && isset($names[$m[1]])) {
+            $value = trim((string) $text);
+            if ($value === '-' || $value === '0') {
+                unset($proxies[$m[1]]);
+            } elseif (preg_match('~^(socks5h?|socks4|https?)://[^\s/]+:\d{1,5}$~i', $value)) {
+                $proxies[$m[1]] = $value;
+            } else {
+                sendmessage($chat, ManifoldGrowth::t('badValue'), $backadmin, 'HTML');
+                return true;
+            }
+            ManifoldGrowth::set('panel_proxy', json_encode((object) $proxies, JSON_UNESCAPED_SLASHES));
+            step('home', $chat);
+            sendmessage($chat, ManifoldGrowth::t('pageSaved'), $keyboardadmin, 'HTML');
+            $arg = '';
+            $msg = 0;
+        }
+        if (preg_match('/^p:(\w+)$/', $arg, $m) && isset($names[$m[1]])) {
+            step('mgx_proxy_' . $m[1], $chat);
+            sendmessage($chat, ManifoldGrowth::t('askProxy', ['{panel}' => htmlspecialchars((string) $names[$m[1]], ENT_NOQUOTES)]), $backadmin, 'HTML');
+            return true;
+        }
+        $lines = ['<b>' . ManifoldGrowth::t('page_proxy') . '</b>', '', ManifoldGrowth::t('proxyHint'), ''];
+        $kb = [];
+        foreach ($panels as $p) {
+            $proxy = (string) ($proxies[$p['code_panel']] ?? '');
+            $lines[] = ManifoldGrowth::t('proxyLine', [
+                '{panel}' => htmlspecialchars((string) $p['name_panel'], ENT_NOQUOTES),
+                '{proxy}' => $proxy === '' ? ManifoldGrowth::t('proxyNone') : '<code>' . htmlspecialchars(preg_replace('~//[^@/]*@~', '//***@', $proxy), ENT_NOQUOTES) . '</code>',
+            ]);
+            $kb[] = [['text' => '✏️ ' . mb_substr((string) $p['name_panel'], 0, 30), 'callback_data' => 'mg:x:proxy:p:' . $p['code_panel']]];
+        }
+        $kb[] = [['text' => ManifoldGrowth::t('btnBack'), 'callback_data' => 'mg:h']];
+        $body = implode("\n", $lines);
+        $markup = json_encode(['inline_keyboard' => $kb], JSON_UNESCAPED_UNICODE);
+        $msg > 0 ? Editmessagetext($chat, $msg, $body, $markup) : sendmessage($chat, $body, $markup, 'HTML');
         return true;
     }];
 }

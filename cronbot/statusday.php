@@ -5,6 +5,7 @@ date_default_timezone_set('Asia/Tehran');
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../botapi.php';
 require_once __DIR__ . '/../function.php';
+require_once __DIR__ . '/../panels.php';
 $textbotlang = languagechange();
 $setting = config_all('setting');
 
@@ -132,6 +133,16 @@ if (!empty($setting['Channel_Report'])) {
         ['text' => $textreport],
         ['text' => $textpanel]
     ];
+    // Manifold Bot: revenue, renewals and how many tests turned into purchases.
+    $mgDay = ManifoldStats::summary(strtotime('yesterday'));
+    $report_data[] = ['text' => ManifoldGrowth::t('nightly', [
+        '{users}' => number_format($mgDay['users']),
+        '{sales}' => number_format($mgDay['sales']),
+        '{revenue}' => ManifoldGrowth::money($mgDay['revenue']),
+        '{renewals}' => number_format($mgDay['renewals']),
+        '{tests}' => number_format($mgDay['tests']),
+        '{conv}' => $mgDay['tests'] > 0 ? (string) round(100 * $mgDay['testBuyers'] / $mgDay['tests']) : '0',
+    ])];
 
     foreach ($report_data as $report) {
         telegram('sendmessage', [

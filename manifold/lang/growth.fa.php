@@ -145,6 +145,22 @@ return [
             'gwUnavailable' => '⛔️ این روش پرداخت الان در دسترس نیست. روش دیگری را انتخاب کنید.',
             'gwAdminNote' => '🏦 درگاه: <b>{name}</b>',
 
+            // Telegram Business, nightly report, panel proxy.
+            'bizReply' => '👋 سلام! برای خرید، تمدید و پشتیبانی سرویس، از ربات {bot} استفاده کنید؛ همه‌چیز آنجا آماده است.',
+            'btnBizOpen' => '🤖 باز کردن ربات',
+            'page_biz' => '💼 تلگرام بیزینس',
+            'f_biz_on' => 'پاسخ خودکار در چت‌های بیزینس',
+            'h_biz_on' => '',
+            'f_biz_hours' => 'فاصله‌ی پاسخ به هر نفر (ساعت)',
+            'h_biz_hours' => 'به هر نفر حداکثر یک بار در این مدت پاسخ داده می‌شود.',
+            'note_biz' => 'ربات را از تنظیمات تلگرام: Settings ← Telegram Business ← Chatbots به اکانت خودتان وصل کنید. به کسانی که به اکانت شخصی شما پیام می‌دهند، پاسخ کوتاهی با دکمه‌ی ورود به ربات داده می‌شود.',
+            'nightly' => "🚀 <b>خلاصه‌ی فروش دیروز</b>\n👤 کاربر جدید: {users}\n🛍 فروش: {sales} · 💰 {revenue} تومان\n♻️ تمدید: {renewals}\n🎁 تست: {tests} · تبدیل به خرید: {conv}٪",
+            'page_proxy' => '🧦 پروکسی اتصال به پنل',
+            'proxyHint' => 'اگر سرور ربات به پنل Manifold دسترسی مستقیم ندارد (مثلاً ربات در ایران است)، برای آن پنل پروکسی بگذارید.',
+            'proxyLine' => '▫️ <b>{panel}</b>: {proxy}',
+            'askProxy' => "🧦 پروکسی پنل «{panel}» را بفرستید:\n<code>socks5://user:pass@host:port</code> یا <code>http://host:port</code>\nبرای حذف: <code>-</code>",
+            'proxyNone' => 'مستقیم',
+
             // Personal discount codes.
             'codeLine' => "🎁 کد تخفیف شخصی شما: <code>{code}</code>\n<b>{pct}٪</b> تخفیف، فقط برای شما و فقط تا <b>{until}</b>",
             'codeNotYours' => '⛔️ این کد تخفیف شخصی است و برای حساب شما نیست.',
