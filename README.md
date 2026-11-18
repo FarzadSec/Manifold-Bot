@@ -228,6 +228,9 @@ manifold-bot remove       remove the bot
   (`PHP_LINT=<php 8.4 binary> tests/lint.sh`).
 - `$telegram_api_base` in `config.php` points the bot at a self-hosted Bot API server;
   updates relayed by one are checked by the webhook secret instead of Telegram's addresses.
+- A release is cut by changing `version` on `main`: the release workflow publishes that
+  version with the hosting bundle when no such release exists, and the installer's
+  *Automatic* choice then installs it.
 
 ## License
 

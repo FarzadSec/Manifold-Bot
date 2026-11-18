@@ -1,7 +1,11 @@
 name: Release hosting bundle
 
+# A push to main whose version file names a release that does not exist yet publishes it,
+# so a release is cut by changing version; a pushed tag or a manual run rebuilds one.
 on:
   push:
+    branches: [main]
+    paths: [version, .github/workflows/release.yml]
     tags:
       - '*'
   workflow_dispatch:
@@ -17,16 +21,29 @@ jobs:
   bundle:
     runs-on: ubuntu-latest
     steps:
-      - name: Resolve tag
-        id: tag
-        run: echo "name=${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
-
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ steps.tag.outputs.name }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.sha }}
+
+      - name: Resolve tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            name=$(tr -d '[:space:]' < version)
+            if gh release view "$name" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "release $name exists; nothing to publish"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            name="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
 
       - name: Setup PHP
+        if: steps.tag.outputs.skip != 'true'
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
@@ -34,12 +51,15 @@ jobs:
           tools: composer
 
       - name: Install dependencies
+        if: steps.tag.outputs.skip != 'true'
         run: composer install --no-dev --no-interaction --no-progress --optimize-autoloader --classmap-authoritative
 
       - name: Verify autoloader
+        if: steps.tag.outputs.skip != 'true'
         run: test -f vendor/autoload.php
 
       - name: Build bundle
+        if: steps.tag.outputs.skip != 'true'
         id: bundle
         env:
           TAG: ${{ steps.tag.outputs.name }}
@@ -51,12 +71,13 @@ jobs:
           unzip -l "${FILE}" | tail -1
 
       - name: Attach bundle to release
+        if: steps.tag.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.tag.outputs.name }}
           FILE: ${{ steps.bundle.outputs.file }}
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "$TAG" --generate-notes
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "Manifold Bot $TAG" --generate-notes
           fi
           gh release upload "$TAG" "$FILE" --clobber
