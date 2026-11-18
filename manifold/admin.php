@@ -134,6 +134,7 @@ if (!function_exists('mf_t')) {
         $lines[] = mf_t('lineSpeed', ['{v}' => mf_limit($p['speed_limit'], ' Mbps')]);
         $lines[] = mf_t('lineGroup', ['{v}' => $p['group'] !== '' ? mf_h($p['group']) : mf_t('none')]);
         $lines[] = mf_t('lineApp', ['{v}' => $p['app_name'] !== '' ? mf_h($p['app_name']) : mf_t('none')]);
+        $lines[] = mf_t('lineAppUrl', ['{v}' => $p['app_url'] !== '' ? mf_h($p['app_url']) : mf_t('none')]);
         $lines[] = '';
         $lines[] = mf_t('deliverTitle');
         $d = $p['deliver'];
@@ -159,6 +160,7 @@ if (!function_exists('mf_t')) {
             ['text' => mf_t('btnSpeed', ['{v}' => $p['speed_limit']]), 'callback_data' => $cb('n', 'speed_limit')],
         ];
         $kb[] = [['text' => mf_t('btnGroup'), 'callback_data' => $cb('s', 'group')], ['text' => mf_t('btnApp'), 'callback_data' => $cb('s', 'app_name')]];
+        $kb[] = [['text' => mf_t('btnAppUrl'), 'callback_data' => $cb('s', 'app_url')]];
         $row = [];
         foreach (ManifoldProfile::DELIVERABLES as $k) {
             $row[] = ['text' => mf_on(!empty($d[$k])) . ' ' . mf_t('deliver_' . $k), 'callback_data' => $cb('d', $k)];
@@ -544,7 +546,12 @@ if (($user['step'] ?? '') === 'mf_input') {
         $own[$field] = intval($value);
     } else {
         $value = trim((string) $text);
-        $own[$field] = $value === '0' || $value === '-' ? '' : $value;
+        $value = $value === '0' || $value === '-' ? '' : $value;
+        if ($field === 'app_url' && $value !== '' && ManifoldProfile::clean(['app_url' => $value])['app_url'] === '') {
+            sendmessage($from_id, mf_t('badUrl'), $backadmin, 'HTML');
+            return true;
+        }
+        $own[$field] = $value;
     }
     mf_store($ctx, $own);
     step('home', $from_id);

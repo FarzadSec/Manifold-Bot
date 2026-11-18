@@ -33,8 +33,9 @@ Admins set what each plan creates and hands out, and the bot follows it for ever
 - **Multi-account plans.** A "WireGuard for two" plan makes two accounts, so each person
   gets their own WireGuard config and OpenVPN/L2TP login. Renewals, add-ons, link changes
   and deletions apply to every account of the service.
-- **Delivery per protocol.** Subscription link and QR code, app sign-in (subscription link
-  + username), V2Ray links, WireGuard `.conf` files (and QR codes), OpenVPN `.ovpn`
+- **Delivery per protocol.** Subscription link and QR code, sign-in to the DT Connect app
+  (subscription link + username, a `dtconnect://` sign-in link and a sign-in QR code the
+  app scans), V2Ray links, WireGuard `.conf` files (and QR codes), OpenVPN `.ovpn`
   profiles and L2TP/IPsec server, username, password and key.
 - **Animated emoji and coloured buttons** across the whole bot from one imported emoji pack.
 - **Rewritten customer texts** in Persian, short and consistent, still editable from the bot.
@@ -121,6 +122,8 @@ product. A product only stores what it changes.
 | Devices | Devices that may fetch the subscription or sign in to the app (`limitHwid`) |
 | Speed | Mbps in each direction |
 | Panel group | Group name the accounts get in Manifold |
+| App name | The app the delivery names (default DT Connect) |
+| App download page | A `https://` link shown as a button under the app's sign-in QR code; empty, no button |
 | Delivery | Which of the items below the customer receives |
 
 Inbounds are picked at purchase time, so an inbound added to a location later is part of
@@ -142,9 +145,12 @@ After a purchase (or a test account, a link change, a location change, or "📥 
 
 1. a summary with the subscription QR code (plan, location, volume, duration, and how many
    people the service is for);
-2. for each account: the subscription link, the app sign-in (link + username), L2TP/IPsec
-   server, username, password and key, and the V2Ray links;
-3. WireGuard `.conf` files (and, if chosen, QR codes for the phone app) and OpenVPN `.ovpn`
+2. for each account: the subscription link, the app sign-in (link + username and the
+   `dtconnect://login?sub=…&user=…` sign-in link), L2TP/IPsec server, username, password and
+   key, and the V2Ray links;
+3. the DT Connect sign-in QR code of each account: *Scan sign-in QR code* in the app (or
+   *Choose a QR picture* when the message is on the same phone) signs in at once;
+4. WireGuard `.conf` files (and, if chosen, QR codes for the phone app) and OpenVPN `.ovpn`
    profiles, rendered the same way as Manifold's own config pack.
 
 The subscription link is offered only when the plan has V2Ray inbounds, since proxy apps

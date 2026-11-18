@@ -170,4 +170,13 @@ class ManifoldLinks
         $ipsec = !in_array(strtolower($q['ipsec'] ?? '1'), ['0', 'false', 'off', 'no'], true);
         return ['server' => $server, 'username' => $username, 'password' => $password, 'psk' => $q['psk'] ?? '', 'ipsec' => $ipsec, 'remark' => $remark];
     }
+
+    /**
+     * The DT Connect app's sign-in link: the app's QR scanner, a tap on it and a paste into the
+     * app all read it, and sign in with both values at once.
+     */
+    public static function appSignIn(string $subUrl, string $username): string
+    {
+        return 'dtconnect://login?sub=' . rawurlencode($subUrl) . '&user=' . rawurlencode($username);
+    }
 }

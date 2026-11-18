@@ -11,7 +11,7 @@ class ManifoldProfile
     public const PROTOCOLS = ['vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria', 'tuic', 'wireguard', 'openvpn', 'l2tp', 'mtproto', 'amneziawg'];
 
     /** What a delivery can contain. */
-    public const DELIVERABLES = ['sub', 'qr', 'app', 'links', 'wireguard', 'wg_qr', 'openvpn', 'l2tp'];
+    public const DELIVERABLES = ['sub', 'qr', 'app', 'app_qr', 'links', 'wireguard', 'wg_qr', 'openvpn', 'l2tp'];
 
     public const DEFAULTS = [
         // Where the accounts are made. inbounds, when not empty, is used as it is;
@@ -36,13 +36,16 @@ class ManifoldProfile
             'sub' => true,       // subscription link
             'qr' => true,        // QR code of the subscription link
             'app' => true,       // sign-in details for the VPN app (subscription link + username)
+            'app_qr' => true,    // the app's sign-in QR code (dtconnect://login), scanned in the app
             'links' => true,     // V2Ray/Xray share links as text
             'wireguard' => true, // WireGuard .conf files
             'wg_qr' => false,    // a QR code of each WireGuard config, for the phone app
             'openvpn' => true,   // .ovpn profiles
             'l2tp' => true,      // L2TP/IPsec server, username, password and key
         ],
-        'app_name' => 'DT Client',
+        'app_name' => 'DT Connect',
+        // The app's download page, shown as a button under the sign-in QR code; empty, no button.
+        'app_url' => '',
     ];
 
     public static function table(): string
@@ -152,6 +155,10 @@ class ManifoldProfile
                 case 'group':
                 case 'app_name':
                     $out[$key] = mb_substr(trim(strip_tags((string) $value)), 0, 64);
+                    break;
+                case 'app_url':
+                    $url = trim((string) $value);
+                    $out[$key] = preg_match('~^https?://[^\s<>"]+$~i', $url) && strlen($url) <= 300 ? $url : '';
                     break;
                 case 'deliver':
                     $out[$key] = [];

@@ -48,6 +48,7 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
             'lineSpeed' => '⚡️ محدودیت سرعت: {v}',
             'lineGroup' => '🏷 گروه در پنل: {v}',
             'lineApp' => '📱 نام اپلیکیشن در پیام تحویل: {v}',
+            'lineAppUrl' => '⬇️ صفحه‌ی دانلود اپ: {v}',
             'noLimit' => 'بدون محدودیت',
             'none' => '—',
             'all' => 'همه',
@@ -57,6 +58,7 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
             'deliver_sub' => 'لینک اشتراک',
             'deliver_qr' => 'QR اشتراک',
             'deliver_app' => 'ورود به اپ',
+            'deliver_app_qr' => 'QR ورود به اپ',
             'deliver_links' => 'کانفیگ‌های V2Ray',
             'deliver_wireguard' => 'فایل WireGuard',
             'deliver_wg_qr' => 'QR وایرگارد',
@@ -75,6 +77,7 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
             'btnSpeed' => '⚡️ سرعت: {v}',
             'btnGroup' => '🏷 گروه پنل',
             'btnApp' => '📱 نام اپ',
+            'btnAppUrl' => '⬇️ صفحه‌ی دانلود اپ',
             'btnInherit' => '↩️ برگشت به تنظیمات پنل',
             'btnClose' => '✖️ بستن',
             'btnBack' => '🔙 بازگشت',
@@ -107,6 +110,8 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
             'field_speed_limit' => '⚡️ محدودیت سرعت هر اکانت (مگابیت بر ثانیه، در هر جهت)',
             'field_group' => '🏷 نام گروه این اکانت‌ها در پنل',
             'field_app_name' => '📱 نام اپلیکیشنی که در پیام تحویل نوشته می‌شود',
+            'field_app_url' => '⬇️ صفحه‌ی دانلود اپ (لینکی که با https:// شروع می‌شود)؛ زیر کد QR ورود به‌صورت دکمه نمایش داده می‌شود',
+            'badUrl' => '⛔️ لینکی بفرستید که با https:// شروع شود (یا 0 برای پاک کردن).',
             'badNumber' => '⛔️ یک عدد بفرستید.',
             'badAccounts' => '⛔️ عددی بین ۱ تا ۲۰ بفرستید.',
             'switchPickPanel' => 'اول از «✏️ مدیریت پنل» پنلی را که می‌خواهید به Manifold منتقل شود باز کنید، بعد /tomanifold را بفرستید.',
@@ -181,7 +186,17 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
 {url}',
             'app' => '📱 <b>ورود به اپلیکیشن {app}</b>
 لینک اشتراک: {url}
+نام کاربری: {username}
+
+راحت‌ترین راه: در برنامه «اسکن کد QR ورود» را بزنید و کد QR ورود را که پایین‌تر فرستاده می‌شود اسکن کنید، یا این لینک ورود را کپی کنید و در خانه‌ی لینک اشتراک برنامه بچسبانید:
+{signin}',
+            'appQr' => '📲 <b>کد QR ورود به {app}</b>
+در برنامه «اسکن کد QR ورود» را بزنید و این کد را اسکن کنید. اگر این پیام روی همان گوشی است، از صفحه‌ی ورود «انتخاب عکس QR» را بزنید و این عکس را انتخاب کنید.
 نام کاربری: {username}',
+            'appQrMany' => '📲 <b>کد QR ورود به {app}</b> · کاربر {n}
+در برنامه «اسکن کد QR ورود» را بزنید و این کد را اسکن کنید، یا این عکس را از گالری انتخاب کنید.
+نام کاربری: {username}',
+            'appDownload' => '⬇️ دانلود {app}',
             'appDefaultName' => 'ما',
             'l2tp' => '🔐 <b>اتصال L2TP/IPsec</b> {remark}
 بدون نصب برنامه، از تنظیمات VPN خود گوشی یا ویندوز:

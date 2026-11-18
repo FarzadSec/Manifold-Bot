@@ -69,6 +69,15 @@ check('merge clamps accounts', $merged['accounts'], 20);
 check('merge drops unknown protocol', $merged['protocols'], ['wireguard']);
 check('merge keeps other deliverables', $merged['deliver']['sub'], true);
 check('merge sets one deliverable', $merged['deliver']['wg_qr'], true);
+
+// --- the DT Connect app: its sign-in link and download page ---------------------------------
+// The app reads dtconnect://login?sub=…&user=… (its QR code, a tapped link, a pasted text).
+check('app sign-in link', ManifoldLinks::appSignIn('https://sub.example.com:2096/sub/ab12cd', 'z7b21tfbhc'), 'dtconnect://login?sub=https%3A%2F%2Fsub.example.com%3A2096%2Fsub%2Fab12cd&user=z7b21tfbhc');
+check('app sign-in link keeps + and spaces apart', ManifoldLinks::appSignIn('https://s.example.com/sub/x?n=a+b', 'کاربر 1'), 'dtconnect://login?sub=https%3A%2F%2Fs.example.com%2Fsub%2Fx%3Fn%3Da%2Bb&user=%DA%A9%D8%A7%D8%B1%D8%A8%D8%B1%201');
+check('app is DT Connect', ManifoldProfile::DEFAULTS['app_name'], 'DT Connect');
+check('app sign-in QR on by default', ManifoldProfile::DEFAULTS['deliver']['app_qr'], true);
+check('app page must be a web link', ManifoldProfile::clean(['app_url' => 'javascript:alert(1)']), ['app_url' => '']);
+check('app page kept', ManifoldProfile::clean(['app_url' => ' https://github.com/DataCraft/dt-connect/releases/latest ']), ['app_url' => 'https://github.com/DataCraft/dt-connect/releases/latest']);
 check('merge drops unknown key', array_key_exists('unknown', $merged), false);
 
 // --- emoji theme --------------------------------------------------------------------------

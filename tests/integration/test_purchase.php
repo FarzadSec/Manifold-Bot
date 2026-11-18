@@ -21,6 +21,10 @@ $inv = mb_q('SELECT * FROM invoice WHERE id_user = ?', [$u]);
 mb_check('invoice active', count($inv) === 1 && $inv[0]['Status'] === 'active', json_encode($inv));
 mb_check('wallet charged', (int) mb_one('SELECT Balance FROM user WHERE id = ?', [$u]) === 400000);
 mb_check('subscription link sent', mb_contains(mb_texts($c, $u), 'sub.example.com/sub/'));
+// The DT Connect app signs in from one link: in the text to copy, and as a QR code to scan.
+mb_check('app sign-in link sent', mb_contains(mb_texts($c, $u), 'dtconnect://login?sub=https%3A%2F%2Fsub.example.com'));
+$appQr = array_filter($c, fn($call) => strtolower($call['method']) === 'sendphoto' && str_contains((string) ($call['params']['caption'] ?? ''), 'DT Connect'));
+mb_check('app sign-in QR code sent', count($appQr) === 1, json_encode(array_column($c, 'method')));
 $state = json_decode(file_get_contents(mb_mf_state()), true);
 mb_check('account on panel', isset($state['clients'][$inv[0]['username'] ?? '']));
 

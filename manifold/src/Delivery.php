@@ -163,11 +163,13 @@ class ManifoldDelivery
             if ($hasXray && !empty($deliver['sub']) && $account['sub_url'] !== '') {
                 $parts[] = self::t('subscription', ['{url}' => self::code($account['sub_url'])]);
             }
+            $appName = $profile['app_name'] !== '' ? $profile['app_name'] : self::t('appDefaultName');
             if (!empty($deliver['app']) && $account['sub_url'] !== '') {
                 $parts[] = self::t('app', [
-                    '{app}' => self::plain($profile['app_name'] !== '' ? $profile['app_name'] : self::t('appDefaultName')),
+                    '{app}' => self::plain($appName),
                     '{url}' => self::code($account['sub_url']),
                     '{username}' => self::code($account['email']),
+                    '{signin}' => self::code(ManifoldLinks::appSignIn($account['sub_url'], $account['email'])),
                 ]);
             }
             if (!empty($deliver['l2tp'])) {
@@ -207,6 +209,14 @@ class ManifoldDelivery
                     $msg['reply_markup'] = $appKb;
                 }
                 telegram('sendmessage', $msg, $token);
+            }
+            // The app's sign-in QR code: scanned in the app it signs in with both values.
+            if (!empty($deliver['app']) && !empty($deliver['app_qr']) && $account['sub_url'] !== '') {
+                $download = ($profile['app_url'] ?? '') !== ''
+                    ? json_encode(['inline_keyboard' => [[['text' => self::t('appDownload', ['{app}' => $appName]), 'url' => $profile['app_url']]]]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                    : null;
+                $caption = self::t($count > 1 ? 'appQrMany' : 'appQr', ['{app}' => self::plain($appName), '{username}' => self::code($account['email']), '{n}' => (string) ($index + 1)]);
+                self::sendQr($userId, ManifoldLinks::appSignIn($account['sub_url'], $account['email']), $caption, $download, $token, false);
             }
             // The panel names a link "<inbound>-<account>", so file names already tell
             // the accounts apart.
