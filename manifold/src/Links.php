@@ -118,7 +118,12 @@ class ManifoldLinks
         return ['conf' => $conf, 'remark' => $remark];
     }
 
-    /** @return array{profile: string, remark: string}|null */
+    /**
+     * A profile carries its login inline (<auth-user-pass> with the username and password
+     * on two lines) unless the panel asks the app to prompt for it; then both are ''.
+     *
+     * @return array{profile: string, remark: string, username: string, password: string}|null
+     */
     public static function openvpnProfile(string $link): ?array
     {
         $link = trim($link);
@@ -136,7 +141,13 @@ class ManifoldLinks
         if (preg_match('/^#\s*(.+)$/m', $profile, $m)) {
             $remark = trim($m[1]);
         }
-        return ['profile' => $profile, 'remark' => $remark];
+        $username = '';
+        $password = '';
+        if (preg_match('~<auth-user-pass>\r?\n([^\r\n]*)\r?\n([^\r\n]*)\r?\n?</auth-user-pass>~', $profile, $m)) {
+            $username = trim($m[1]);
+            $password = trim($m[2]);
+        }
+        return ['profile' => $profile, 'remark' => $remark, 'username' => $username, 'password' => $password];
     }
 
     /** @return array{server: string, username: string, password: string, psk: string, ipsec: bool, remark: string}|null */

@@ -10,6 +10,17 @@ class ManifoldProfile
     /** Protocols the panel can attach an account to. */
     public const PROTOCOLS = ['vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria', 'tuic', 'wireguard', 'openvpn', 'l2tp', 'mtproto', 'amneziawg'];
 
+    /**
+     * The protocol families a plan is made of. A plan for OpenVPN, L2TP and WireGuard only
+     * leaves the V2Ray family out, so its accounts are never put on an Xray inbound.
+     */
+    public const KINDS = [
+        'xray' => ['vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria', 'tuic', 'mtproto'],
+        'wireguard' => ['wireguard', 'amneziawg'],
+        'openvpn' => ['openvpn'],
+        'l2tp' => ['l2tp'],
+    ];
+
     /** What a delivery can contain. */
     public const DELIVERABLES = ['sub', 'qr', 'app', 'app_qr', 'links', 'wireguard', 'wg_qr', 'openvpn', 'l2tp'];
 
@@ -32,12 +43,14 @@ class ManifoldProfile
         'device_limit' => 0,   // devices that may fetch the subscription or sign in to the app (limitHwid)
         'speed_limit' => 0,    // Mbps in each direction
         'group' => '',         // group name on the panel, to find these accounts there
+        // A short delivery by default: files, L2TP values, the subscription link, the
+        // username and the app's sign-in link. QR codes and V2Ray links are opt-in.
         'deliver' => [
             'sub' => true,       // subscription link
-            'qr' => true,        // QR code of the subscription link
-            'app' => true,       // sign-in details for the VPN app (subscription link + username)
-            'app_qr' => true,    // the app's sign-in QR code (dtconnect://login), scanned in the app
-            'links' => true,     // V2Ray/Xray share links as text
+            'qr' => false,       // QR code of the subscription link
+            'app' => true,       // the VPN app's one-tap sign-in link (subscription link + username)
+            'app_qr' => false,   // the app's sign-in QR code (dtconnect://login), scanned in the app
+            'links' => false,    // V2Ray/Xray share links as text
             'wireguard' => true, // WireGuard .conf files
             'wg_qr' => false,    // a QR code of each WireGuard config, for the phone app
             'openvpn' => true,   // .ovpn profiles
@@ -79,6 +92,24 @@ class ManifoldProfile
         $st = $pdo->prepare('INSERT INTO manifold_profile (scope, ref, settings, updated_at) VALUES (?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE settings = VALUES(settings), updated_at = VALUES(updated_at)');
         $st->execute([$scope, $ref, json_encode($settings, JSON_UNESCAPED_UNICODE), time()]);
+    }
+
+    /**
+     * A product just made by the admin: the limits asked during its creation ($data is the
+     * creation flow's saved answers, 'mf_limits') become its own settings.
+     */
+    public static function fromNewProduct(string $code, $data): void
+    {
+        $limits = is_array($data) && is_array($data['mf_limits'] ?? null) ? $data['mf_limits'] : [];
+        $limits = array_intersect_key($limits, array_flip(['ip_limit', 'user_limit', 'device_limit', 'speed_limit']));
+        if ($code === '' || !$limits) {
+            return;
+        }
+        try {
+            self::save('product', $code, $limits);
+        } catch (Throwable $e) {
+            error_log('[manifold] new product limits: ' . $e->getMessage());
+        }
     }
 
     public static function forget(string $scope, string $ref): void
@@ -218,6 +249,103 @@ class ManifoldProfile
         }
         sort($ids);
         return $ids;
+    }
+
+    /** The family of a protocol: xray, wireguard, openvpn or l2tp. */
+    public static function kindOf(string $protocol): string
+    {
+        foreach (self::KINDS as $kind => $protocols) {
+            if (in_array($protocol, $protocols, true)) {
+                return $kind;
+            }
+        }
+        return 'xray';
+    }
+
+    /** The protocols a profile takes: its own list, or every protocol when the list is empty. */
+    public static function selectedProtocols(array $profile): array
+    {
+        return !empty($profile['protocols']) ? array_values($profile['protocols']) : self::PROTOCOLS;
+    }
+
+    /** Whether a profile takes at least one protocol of a family. */
+    public static function hasKind(array $profile, string $kind): bool
+    {
+        return (bool) array_intersect(self::selectedProtocols($profile), self::KINDS[$kind] ?? []);
+    }
+
+    /** The stored form of a selection: [] stands for every protocol. */
+    private static function storedProtocols(array $selected): array
+    {
+        $selected = array_values(array_intersect(self::PROTOCOLS, $selected));
+        return count($selected) === count(self::PROTOCOLS) ? [] : $selected;
+    }
+
+    /**
+     * The protocol list after switching one protocol on or off. Starting from "all", a tap
+     * takes that protocol out; null when nothing would be left.
+     */
+    public static function toggleProtocol(array $profile, string $protocol, array $present = []): ?array
+    {
+        if (!in_array($protocol, self::PROTOCOLS, true)) {
+            return null;
+        }
+        $selected = self::selectedProtocols($profile);
+        if (in_array($protocol, $selected, true)) {
+            $selected = array_diff($selected, [$protocol]);
+            // The last protocol of a family the panel has: the family is off, so the
+            // plan does not count it in for protocols the panel has no inbound of.
+            $family = self::KINDS[self::kindOf($protocol)];
+            if ($present && !array_intersect($selected, $family, $present)) {
+                $selected = array_diff($selected, $family);
+            }
+        } else {
+            $selected[] = $protocol;
+        }
+        return $selected ? self::storedProtocols($selected) : null;
+    }
+
+    /** The protocol list after switching a whole family on or off; null when nothing would be left. */
+    public static function toggleKind(array $profile, string $kind): ?array
+    {
+        if (!isset(self::KINDS[$kind])) {
+            return null;
+        }
+        $selected = self::selectedProtocols($profile);
+        $selected = self::hasKind($profile, $kind) ? array_diff($selected, self::KINDS[$kind]) : array_merge($selected, self::KINDS[$kind]);
+        return $selected ? self::storedProtocols($selected) : null;
+    }
+
+    /** The protocol list of a plan made of these families only. */
+    public static function onlyKinds(array $kinds): array
+    {
+        $selected = [];
+        foreach ($kinds as $kind) {
+            $selected = array_merge($selected, self::KINDS[$kind] ?? []);
+        }
+        return self::storedProtocols($selected);
+    }
+
+    /**
+     * How many of the given inbounds each family has.
+     *
+     * @return array<string, int> kind => count
+     */
+    public static function countByKind(array $inboundIds, array $inbounds): array
+    {
+        $protocolOf = [];
+        foreach ($inbounds as $inbound) {
+            if (is_array($inbound) && isset($inbound['id'])) {
+                $protocolOf[intval($inbound['id'])] = (string) ($inbound['protocol'] ?? '');
+            }
+        }
+        $out = array_fill_keys(array_keys(self::KINDS), 0);
+        foreach ($inboundIds as $id) {
+            if (isset($protocolOf[$id])) {
+                $out[self::kindOf($protocolOf[$id])]++;
+            }
+        }
+        return $out;
     }
 
     /** Volume each account gets, in bytes, for a plan of $total bytes (0 = unlimited). */

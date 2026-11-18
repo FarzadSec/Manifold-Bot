@@ -110,6 +110,8 @@ if (!function_exists('mf_t')) {
             }
         }
         $inboundIds = $live['ok'] ? ManifoldProfile::resolveInbounds($p, $live['inbounds'], $live['locations']) : [];
+        $byKind = ManifoldProfile::countByKind($inboundIds, $live['inbounds']);
+        $d = $p['deliver'];
         $lines = [];
         $lines[] = mf_t('title');
         $lines[] = $ctx['label'];
@@ -118,12 +120,50 @@ if (!function_exists('mf_t')) {
         }
         $lines[] = '';
         $lines[] = mf_t('lineLocations', ['{v}' => $p['locations'] ? mf_h(implode('، ', $locNames ?: array_map('strval', $p['locations']))) : mf_t('all')]);
-        $lines[] = mf_t('lineProtocols', ['{v}' => $p['protocols'] ? implode('، ', $p['protocols']) : mf_t('all')]);
-        $lines[] = mf_t('lineInbounds', ['{v}' => $p['inbounds'] ? implode('، ', $p['inbounds']) : mf_t('auto')]);
+        $kinds = [];
+        foreach (array_keys(ManifoldProfile::KINDS) as $kind) {
+            $kinds[] = mf_on(ManifoldProfile::hasKind($p, $kind)) . ' ' . mf_t('kind_' . $kind);
+        }
+        $lines[] = mf_t('linePlan', ['{v}' => implode(' · ', $kinds)]);
+        // Protocols picked one by one (not whole families): the ones the panel has.
+        $present = array_values(array_unique(array_map(fn($i) => (string) ($i['protocol'] ?? ''), $live['inbounds'])));
+        $picked = array_values(array_intersect($p['protocols'], $present));
+        $wholeFamilies = true;
+        foreach (ManifoldProfile::KINDS as $family) {
+            $have = array_intersect($family, $present);
+            $on = array_intersect($have, $p['protocols']);
+            if ($on && count($on) !== count($have)) {
+                $wholeFamilies = false;
+            }
+        }
+        if ($p['protocols'] && !$p['inbounds'] && !$wholeFamilies && $picked) {
+            $lines[] = mf_t('lineProtocols', ['{v}' => implode('، ', array_map('mf_protocol', $picked))]);
+        }
+        if ($p['inbounds']) {
+            $lines[] = mf_t('lineInbounds', ['{v}' => implode('، ', $p['inbounds'])]);
+        }
         if (!$live['ok']) {
             $lines[] = mf_t('panelError', ['{msg}' => mf_h($live['msg'])]);
+        } elseif (!$inboundIds) {
+            $lines[] = mf_t('resolvedNone');
         } else {
-            $lines[] = $inboundIds ? mf_t('resolved', ['{n}' => count($inboundIds)]) : mf_t('resolvedNone');
+            $parts = [];
+            foreach ($byKind as $kind => $n) {
+                if ($n > 0) {
+                    $parts[] = mf_t('kind_' . $kind) . ' ' . $n;
+                }
+            }
+            $lines[] = mf_t('resolved', ['{n}' => count($inboundIds), '{kinds}' => implode(' · ', $parts)]);
+            // What the plan is meant to give but cannot, so a missing file is seen here and
+            // not by a customer.
+            $deliverOf = ['wireguard' => !empty($d['wireguard']), 'openvpn' => !empty($d['openvpn']), 'l2tp' => !empty($d['l2tp']), 'xray' => !empty($d['sub']) || !empty($d['links']) || !empty($d['app'])];
+            foreach ($byKind as $kind => $n) {
+                if (!$p['inbounds'] && ManifoldProfile::hasKind($p, $kind) && $n === 0) {
+                    $lines[] = mf_t('warnNoInbound', ['{kind}' => mf_t('kind_' . $kind)]);
+                } elseif ($n > 0 && !$deliverOf[$kind]) {
+                    $lines[] = mf_t('warnNotDelivered', ['{kind}' => mf_t('kind_' . $kind)]);
+                }
+            }
         }
         $lines[] = '';
         $lines[] = mf_t('lineAccounts', ['{v}' => $p['accounts']]);
@@ -137,14 +177,25 @@ if (!function_exists('mf_t')) {
         $lines[] = mf_t('lineAppUrl', ['{v}' => $p['app_url'] !== '' ? mf_h($p['app_url']) : mf_t('none')]);
         $lines[] = '';
         $lines[] = mf_t('deliverTitle');
-        $d = $p['deliver'];
         $chips = [];
         foreach (ManifoldProfile::DELIVERABLES as $k) {
-            $chips[] = mf_on(!empty($d[$k])) . ' ' . mf_t('deliver_' . $k);
+            if (!empty($d[$k])) {
+                $chips[] = mf_t('deliver_' . $k);
+            }
         }
-        $lines[] = implode("\n", $chips);
+        $lines[] = $chips ? '✅ ' . implode('، ', $chips) : mf_t('none');
 
         $kb = [];
+        // The plan's protocol families, switched on and off right here: a plan for
+        // OpenVPN, L2TP and WireGuard only is V2Ray switched off.
+        $kindRow = [];
+        foreach (array_keys(ManifoldProfile::KINDS) as $kind) {
+            $kindRow[] = ['text' => mf_on(ManifoldProfile::hasKind($p, $kind)) . ' ' . mf_t('kind_' . $kind), 'callback_data' => $cb('k', $kind)];
+            if (count($kindRow) === 2) {
+                $kb[] = $kindRow;
+                $kindRow = [];
+            }
+        }
         $kb[] = [['text' => mf_t('btnLocations'), 'callback_data' => $cb('loc')], ['text' => mf_t('btnProtocols'), 'callback_data' => $cb('pro')]];
         $kb[] = [['text' => mf_t('btnInbounds'), 'callback_data' => $cb('inb')], ['text' => mf_t('btnPreview'), 'callback_data' => $cb('pv')]];
         $kb[] = [
@@ -172,6 +223,7 @@ if (!function_exists('mf_t')) {
         if ($row) {
             $kb[] = $row;
         }
+        $kb[] = [['text' => mf_t('btnTemplates'), 'callback_data' => 'mft:home']];
         if ($sc === 'pr' && $own !== null) {
             $kb[] = [['text' => mf_t('btnInherit'), 'callback_data' => $cb('inh')]];
         }
@@ -215,10 +267,20 @@ if (!function_exists('mf_t')) {
                     $present[$inbound['protocol']] = ($present[$inbound['protocol']] ?? 0) + 1;
                 }
             }
-            $kb[] = [['text' => mf_on(!$p['protocols']) . ' ' . mf_t('all'), 'callback_data' => "mf:pa:$sc:$ref"]];
+            $row = [];
+            foreach (array_keys(ManifoldProfile::KINDS) as $kind) {
+                $row[] = ['text' => mf_on(ManifoldProfile::hasKind($p, $kind)) . ' ' . mf_t('kind_' . $kind), 'callback_data' => "mf:pk:$sc:$ref:$kind"];
+                if (count($row) === 2) {
+                    $kb[] = $row;
+                    $row = [];
+                }
+            }
+            $kb[] = [['text' => mf_t('btnOnlyVpn'), 'callback_data' => "mf:po:$sc:$ref:vpn"], ['text' => mf_t('btnOnlyXray'), 'callback_data' => "mf:po:$sc:$ref:xray"]];
+            $kb[] = [['text' => mf_on(!$p['protocols']) . ' ' . mf_t('allProtocols'), 'callback_data' => "mf:pa:$sc:$ref"]];
+            $selected = ManifoldProfile::selectedProtocols($p);
             $row = [];
             foreach ($present as $proto => $n) {
-                $row[] = ['text' => mf_on(in_array($proto, $p['protocols'], true)) . ' ' . mf_protocol($proto) . " ($n)", 'callback_data' => "mf:px:$sc:$ref:$proto"];
+                $row[] = ['text' => mf_on(in_array($proto, $selected, true)) . ' ' . mf_protocol($proto) . " ($n)", 'callback_data' => "mf:px:$sc:$ref:$proto"];
                 if (count($row) === 2) {
                     $kb[] = $row;
                     $row = [];
@@ -359,7 +421,347 @@ if (!function_exists('mf_look_page')) {
     }
 }
 
+if (!function_exists('mf_tpl_page')) {
+    function mf_tt(string $key, array $vars = []): string
+    {
+        global $textbotlang;
+        $node = $textbotlang['manifold']['templates'] ?? [];
+        $text = is_array($node) && isset($node[$key]) && is_string($node[$key]) ? $node[$key] : $key;
+        return strtr($text, $vars);
+    }
+
+    /** Made-up values for every placeholder, already escaped like a delivery's. */
+    function mf_tpl_sample_vars(): array
+    {
+        global $textbotlang, $domainhosts;
+        $d = $textbotlang['manifold']['delivery'] ?? [];
+        $open = ManifoldDelivery::appOpenUrl('https://sub.example.com/sub/8990d3b8af2e41dc', 'demo_1234', (string) ($domainhosts ?: 'bot.example.com'));
+        return [
+            '{title}' => (string) ($d['header'] ?? ''),
+            '{product}' => mf_h(mf_tt('sampleProduct')),
+            '{days}' => strtr((string) ($d['days'] ?? '{days}'), ['{days}' => '30']),
+            '{volume}' => strtr((string) ($d['volumeGb'] ?? '{gb}'), ['{gb}' => '50']),
+            '{location}' => 'Germany',
+            '{n}' => '1',
+            '{count}' => '2',
+            '{username}' => '<code>demo_1234</code>',
+            '{password}' => '<code>X7pQ2mLk9sTa4vBn</code>',
+            '{remark}' => 'DE-demo_1234',
+            '{server}' => '<code>de.example.com</code>',
+            '{psk}' => '<code>SharedKey123</code>',
+            '{url}' => '<code>https://sub.example.com/sub/8990d3b8af2e41dc</code>',
+            '{link}' => htmlspecialchars($open, ENT_QUOTES, 'UTF-8'),
+            '{app}' => 'DT Connect',
+            '{signin}' => '<code>' . mf_h(ManifoldLinks::appSignIn('https://sub.example.com/sub/8990d3b8af2e41dc', 'demo_1234')) . '</code>',
+            '{links}' => "▫️ DE-VLESS-demo_1234\n<code>vless://00000000-0000-4000-8000-000000000000@de.example.com:443?type=tcp#DE-VLESS-demo_1234</code>",
+        ];
+    }
+
+    function mf_tpl_render_sample(string $block, ?string $text = null): string
+    {
+        $text = $text ?? ManifoldTemplates::text($block);
+        return trim(strtr($text, mf_tpl_sample_vars()));
+    }
+
+    function mf_tpl_list(): array
+    {
+        $lines = [mf_tt('title', ['{lang}' => ManifoldTemplates::lang()]), '', mf_tt('intro')];
+        $kb = [];
+        $row = [];
+        foreach (array_keys(ManifoldTemplates::BLOCKS) as $block) {
+            $custom = ManifoldTemplates::custom($block);
+            $mark = $custom === null ? '' : ($custom === '' ? '🚫 ' : '✍️ ');
+            $row[] = ['text' => $mark . mf_tt('block_' . $block), 'callback_data' => 'mft:b:' . $block];
+            if (count($row) === 2) {
+                $kb[] = $row;
+                $row = [];
+            }
+        }
+        if ($row) {
+            $kb[] = $row;
+        }
+        $kb[] = [['text' => mf_tt('btnSample'), 'callback_data' => 'mft:s']];
+        $kb[] = [['text' => mf_tt('btnResetAll'), 'callback_data' => 'mft:r'], ['text' => mf_t('btnClose'), 'callback_data' => 'mf:x']];
+        return [implode("\n", $lines), json_encode(['inline_keyboard' => $kb], JSON_UNESCAPED_UNICODE)];
+    }
+
+    function mf_tpl_page(string $block): array
+    {
+        $custom = ManifoldTemplates::custom($block);
+        $text = ManifoldTemplates::text($block);
+        $lines = [
+            '📝 <b>' . mf_h(mf_tt('block_' . $block)) . '</b>' . ($custom !== null ? mf_tt('customMark') : ''),
+            mf_tt('help_' . $block),
+            '',
+            mf_tt('currentText'),
+            trim($text) === '' ? mf_tt('hidden') : '<pre>' . mf_h($text) . '</pre>',
+            '',
+            mf_tt('vars', ['{vars}' => implode(' ', ManifoldTemplates::BLOCKS[$block])]),
+        ];
+        if (trim($text) !== '') {
+            $lines[] = '';
+            $lines[] = mf_tt('sampleTitle');
+            $lines[] = mf_tpl_render_sample($block);
+        }
+        $kb = [
+            [['text' => mf_tt('btnEdit'), 'callback_data' => 'mft:e:' . $block]],
+            [['text' => mf_tt('btnHide'), 'callback_data' => 'mft:h:' . $block], ['text' => mf_tt('btnDefault'), 'callback_data' => 'mft:d:' . $block]],
+            [['text' => mf_tt('btnBackList'), 'callback_data' => 'mft:home']],
+        ];
+        return [implode("\n", $lines), json_encode(['inline_keyboard' => $kb], JSON_UNESCAPED_UNICODE)];
+    }
+
+    /**
+     * A message's text as Telegram HTML: the formatting the admin applied (bold, code,
+     * links, premium emoji...) becomes tags. A message without formatting, or one that is
+     * a single code block (a template copied from the bot), is taken as HTML already.
+     */
+    function mf_message_html(string $text, array $entities): string
+    {
+        $tags = [];
+        $u16 = mb_convert_encoding($text, 'UTF-16LE', 'UTF-8');
+        $len = intdiv(strlen($u16), 2);
+        foreach ($entities as $i => $e) {
+            $type = (string) ($e['type'] ?? '');
+            $open = match ($type) {
+                'bold' => '<b>', 'italic' => '<i>', 'underline' => '<u>', 'strikethrough' => '<s>',
+                'spoiler' => '<tg-spoiler>', 'code' => '<code>', 'pre' => '<pre>', 'blockquote' => '<blockquote>',
+                'expandable_blockquote' => '<blockquote expandable>',
+                'text_link' => '<a href="' . htmlspecialchars((string) ($e['url'] ?? ''), ENT_QUOTES, 'UTF-8') . '">',
+                'custom_emoji' => '<tg-emoji emoji-id="' . preg_replace('/\D/', '', (string) ($e['custom_emoji_id'] ?? '')) . '">',
+                default => null,
+            };
+            if ($open === null) {
+                continue;
+            }
+            $close = match ($type) {
+                'bold' => '</b>', 'italic' => '</i>', 'underline' => '</u>', 'strikethrough' => '</s>',
+                'spoiler' => '</tg-spoiler>', 'code' => '</code>', 'pre' => '</pre>',
+                'blockquote', 'expandable_blockquote' => '</blockquote>', 'text_link' => '</a>', 'custom_emoji' => '</tg-emoji>',
+            };
+            $tags[] = ['start' => intval($e['offset'] ?? 0), 'end' => intval($e['offset'] ?? 0) + intval($e['length'] ?? 0), 'open' => $open, 'close' => $close, 'i' => $i, 'type' => $type];
+        }
+        $whole = count($tags) === 1 && in_array($tags[0]['type'], ['code', 'pre'], true) && $tags[0]['start'] === 0 && $tags[0]['end'] >= $len;
+        if (!$tags || $whole) {
+            return $text;
+        }
+        $slice = fn(int $a, int $b) => htmlspecialchars((string) mb_convert_encoding(substr($u16, $a * 2, ($b - $a) * 2), 'UTF-8', 'UTF-16LE'), ENT_NOQUOTES, 'UTF-8');
+        $points = [0, $len];
+        foreach ($tags as $t) {
+            $points[] = $t['start'];
+            $points[] = $t['end'];
+        }
+        $points = array_values(array_unique(array_map(fn($p) => max(0, min($len, $p)), $points)));
+        sort($points);
+        $out = '';
+        $prev = 0;
+        foreach ($points as $p) {
+            if ($p > $prev) {
+                $out .= $slice($prev, $p);
+            }
+            $ending = array_filter($tags, fn($t) => $t['end'] === $p && $t['end'] > $t['start']);
+            usort($ending, fn($a, $b) => [$b['start'], $b['i']] <=> [$a['start'], $a['i']]);
+            foreach ($ending as $t) {
+                $out .= $t['close'];
+            }
+            $starting = array_filter($tags, fn($t) => $t['start'] === $p && $t['end'] > $t['start']);
+            usort($starting, fn($a, $b) => [$b['end'], $a['i']] <=> [$a['end'], $b['i']]);
+            foreach ($starting as $t) {
+                $out .= $t['open'];
+            }
+            $prev = $p;
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('mf_np_ask')) {
+    /** The limits asked while a product is made, in order: field => quick values. */
+    function mf_np_fields(): array
+    {
+        return [
+            'user_limit' => ['1', '2', '3', '4', '5', '10'],
+            'ip_limit' => ['1', '2', '3', '4', '5', '10'],
+            'device_limit' => ['1', '2', '3', '4', '5', '10'],
+            'speed_limit' => ['10', '20', '50', '100', '200', '500'],
+        ];
+    }
+
+    /** Whether a new product's location sells on Manifold, so the limits are asked. */
+    function mf_np_applies(array $user): bool
+    {
+        $data = json_decode((string) ($user['Processing_value'] ?? ''), true);
+        $location = is_array($data) ? (string) ($data['Location'] ?? '') : '';
+        if ($location === '/all') {
+            return (int) select('marzban_panel', '*', 'type', 'manifold', 'count') > 0;
+        }
+        $panel = $location !== '' ? select('marzban_panel', '*', 'name_panel', $location, 'select') : null;
+        return is_array($panel) && ($panel['type'] ?? '') === 'manifold';
+    }
+
+    function mf_np_ask($chatId, int $i, array $limits): void
+    {
+        global $textbotlang;
+        $fields = array_keys(mf_np_fields());
+        $field = $fields[$i];
+        $quick = mf_np_fields()[$field];
+        $rows = [array_slice($quick, 0, 3), array_slice($quick, 3, 3)];
+        $rows[1][] = mf_t($field === 'speed_limit' ? 'npNoSpeedLimit' : 'npUnlimited');
+        $rows[] = [mf_t('npInherit'), mf_t('npSkipAll')];
+        $rows[] = [$textbotlang['Admin']['backAdminBtn'], $textbotlang['Admin']['backMenuBtn']];
+        $kb = json_encode(['keyboard' => array_map(fn($r) => array_map(fn($t) => ['text' => (string) $t], $r), $rows), 'resize_keyboard' => true], JSON_UNESCAPED_UNICODE);
+        sendmessage($chatId, mf_t('npAsk_' . $field, ['{step}' => $i + 1, '{steps}' => count($fields)]), $kb, 'HTML');
+    }
+
+    /** "2 · 3 IP · …" for the limits a new product got. */
+    function mf_np_summary(array $limits): string
+    {
+        $parts = [];
+        foreach (array_keys(mf_np_fields()) as $field) {
+            if (array_key_exists($field, $limits)) {
+                $n = intval($limits[$field]);
+                $parts[] = mf_t('npShort_' . $field, ['{v}' => $n > 0 ? (string) $n : mf_t('noLimit')]);
+            } else {
+                $parts[] = mf_t('npShort_' . $field, ['{v}' => mf_t('npFromPanel')]);
+            }
+        }
+        return implode("\n", $parts);
+    }
+}
+
 // --- entry points ----------------------------------------------------------
+
+// The back buttons belong to admin.php, whatever Manifold step the admin was in.
+if (str_starts_with((string) ($user['step'] ?? ''), 'mf_') && in_array($text, [$textbotlang['Admin']['backAdminBtn'] ?? null, $textbotlang['Admin']['backMenuBtn'] ?? null], true)) {
+    mf_state_set($from_id, null);
+    return false;
+}
+
+// A new product on Manifold: right after its volume and time, the plan's limits are asked
+// (simultaneous users, IP, devices, speed) and kept in the product's sale profile.
+if (($user['step'] ?? '') === 'get_price' && ctype_digit((string) $text) && mf_np_applies($user)) {
+    savedata('save', 'Service_time', $text);
+    mf_state_set($from_id, ['np' => 0, 'limits' => []]);
+    step('mf_np', $from_id);
+    sendmessage($from_id, mf_t('npIntro'), null, 'HTML');
+    mf_np_ask($from_id, 0, []);
+    return true;
+}
+if (($user['step'] ?? '') === 'mf_np') {
+    $state = mf_state_get($from_id) ?? [];
+    $i = intval($state['np'] ?? 0);
+    $limits = is_array($state['limits'] ?? null) ? $state['limits'] : [];
+    $fields = array_keys(mf_np_fields());
+    if (!isset($fields[$i])) {
+        step('home', $from_id);
+        return false;
+    }
+    $answer = trim(strtr((string) $text, ['۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4', '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9']));
+    $skipAll = $answer === mf_t('npSkipAll');
+    if (!$skipAll) {
+        if (in_array($answer, [mf_t('npUnlimited'), mf_t('npNoSpeedLimit')], true)) {
+            $limits[$fields[$i]] = 0;
+        } elseif ($answer === mf_t('npInherit')) {
+            unset($limits[$fields[$i]]);
+        } elseif (preg_match('/^\d{1,6}$/', $answer)) {
+            $limits[$fields[$i]] = intval($answer);
+        } else {
+            sendmessage($from_id, mf_t('badNumber'), null, 'HTML');
+            mf_np_ask($from_id, $i, $limits);
+            return true;
+        }
+        $i++;
+    }
+    if (!$skipAll && isset($fields[$i])) {
+        mf_state_set($from_id, ['np' => $i, 'limits' => $limits]);
+        mf_np_ask($from_id, $i, $limits);
+        return true;
+    }
+    savedata('save', 'mf_limits', $limits);
+    mf_state_set($from_id, null);
+    sendmessage($from_id, mf_t('npDone', ['{summary}' => mf_np_summary($limits)]), null, 'HTML');
+    sendmessage($from_id, $textbotlang['Admin']['Product']['getPrice'], $backadmin, 'HTML');
+    step('gettimereset', $from_id);
+    return true;
+}
+
+// The delivery's templates: every block of the message a customer gets is editable.
+if (($user['step'] ?? '') === 'mf_tpl_input') {
+    global $update;
+    $state = mf_state_get($from_id) ?? [];
+    $block = (string) ($state['tpl'] ?? '');
+    if (!isset(ManifoldTemplates::BLOCKS[$block])) {
+        step('home', $from_id);
+        return false;
+    }
+    $message = $update['message'] ?? [];
+    $raw = (string) ($message['text'] ?? $message['caption'] ?? '');
+    if (trim($raw) === '') {
+        sendmessage($from_id, mf_tt('askAgain'), $backadmin, 'HTML');
+        return true;
+    }
+    $html = trim(mf_message_html($raw, (array) ($message['entities'] ?? $message['caption_entities'] ?? [])));
+    // Telegram is the judge of the HTML: the block is sent once with made-up values.
+    $probe = telegram('sendmessage', ['chat_id' => $from_id, 'text' => mf_tpl_render_sample($block, $html), 'parse_mode' => 'HTML', 'disable_web_page_preview' => true]);
+    if (!is_array($probe) || empty($probe['ok'])) {
+        sendmessage($from_id, mf_tt('badHtml', ['{msg}' => mf_h((string) ($probe['description'] ?? 'Bad Request'))]), $backadmin, 'HTML');
+        return true;
+    }
+    ManifoldTemplates::save($block, $html);
+    step('home', $from_id);
+    mf_state_set($from_id, null);
+    $note = mf_tt('savedTpl');
+    $unknown = ManifoldTemplates::unknownPlaceholders($block, $html);
+    if ($unknown) {
+        $note .= "\n" . mf_tt('unknownVars', ['{vars}' => implode(' ', $unknown)]);
+    }
+    sendmessage($from_id, $note, $keyboardadmin ?? null, 'HTML');
+    [$t, $m] = mf_tpl_page($block);
+    sendmessage($from_id, $t, $m, 'HTML');
+    return true;
+}
+if (is_string($datain) && preg_match('/^mft:(home|s|r|ry|[behd]:(\w+))$/', $datain, $mm)) {
+    $what = $mm[1];
+    $block = $mm[2] ?? '';
+    if ($block !== '' && !isset(ManifoldTemplates::BLOCKS[$block])) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id ?? '', 'text' => mf_t('gone'), 'show_alert' => true]);
+        return true;
+    }
+    if ($what === 's') {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id ?? '']);
+        sendmessage($from_id, mf_tt('sampleIntro'), null, 'HTML');
+        ManifoldDelivery::run(ManifoldDelivery::sample(), $from_id);
+        return true;
+    }
+    if ($what === 'r') {
+        $kb = json_encode(['inline_keyboard' => [[['text' => mf_tt('btnResetConfirm'), 'callback_data' => 'mft:ry'], ['text' => mf_tt('btnBackList'), 'callback_data' => 'mft:home']]]], JSON_UNESCAPED_UNICODE);
+        Editmessagetext($from_id, $message_id, mf_tt('resetAsk'), $kb);
+        return true;
+    }
+    if ($what === 'ry') {
+        ManifoldTemplates::resetAll();
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id ?? '', 'text' => mf_tt('resetDone')]);
+        $what = 'home';
+    }
+    if (str_starts_with($what, 'e:')) {
+        mf_state_set($from_id, ['tpl' => $block]);
+        step('mf_tpl_input', $from_id);
+        sendmessage($from_id, mf_tt('askText', [
+            '{name}' => mf_h(mf_tt('block_' . $block)),
+            '{vars}' => implode(' ', ManifoldTemplates::BLOCKS[$block]),
+            '{current}' => mf_h(ManifoldTemplates::text($block)),
+        ]), $backadmin, 'HTML');
+        return true;
+    }
+    if (str_starts_with($what, 'h:')) {
+        ManifoldTemplates::save($block, '');
+    } elseif (str_starts_with($what, 'd:')) {
+        ManifoldTemplates::save($block, null);
+    }
+    [$t, $m] = $what === 'home' ? mf_tpl_list() : mf_tpl_page($block);
+    Editmessagetext($from_id, $message_id, $t, $m);
+    return true;
+}
 
 // The growth centre: reminders, follow-ups, referral, cashback and the rest.
 if ((include __DIR__ . '/growth_admin.php') === true) {
@@ -609,9 +1011,19 @@ switch ($action) {
         $changed = 'pro';
         break;
     case 'px':
-        $list = $effective['protocols'];
-        $list = in_array($arg, $list, true) ? array_values(array_diff($list, [$arg])) : array_merge($list, [$arg]);
+    case 'k':
+    case 'pk':
+        $present = array_values(array_unique(array_map(fn($i) => (string) ($i['protocol'] ?? ''), mf_live($ctx['panel'])['inbounds'])));
+        $list = $action === 'px' ? ManifoldProfile::toggleProtocol($effective, $arg, $present) : ManifoldProfile::toggleKind($effective, $arg);
+        if ($list === null) {
+            telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id ?? '', 'text' => mf_t('keepOneProtocol'), 'show_alert' => true]);
+            return true;
+        }
         $own['protocols'] = $list;
+        $changed = $action === 'k' ? 'page' : 'pro';
+        break;
+    case 'po':
+        $own['protocols'] = ManifoldProfile::onlyKinds($arg === 'xray' ? ['xray'] : ['wireguard', 'openvpn', 'l2tp']);
         $changed = 'pro';
         break;
     case 'ia':

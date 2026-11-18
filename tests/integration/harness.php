@@ -457,11 +457,17 @@ function mb_buy(int $uid, string $productCode, int $balance = 1000000): array
         mb_text($uid, '/start');
     }
     mb_q('UPDATE user SET Balance = ? WHERE id = ?', [$balance, $uid]);
+    $before = array_column(mb_q('SELECT id_invoice FROM invoice WHERE id_user = ?', [$uid]), 'id_invoice');
     mb_cb($uid, 'buy');
     mb_cb($uid, 'prodcutservice_' . $productCode);
     mb_cb($uid, 'confirmandgetservice');
-    $rows = mb_q('SELECT * FROM invoice WHERE id_user = ? ORDER BY time_sell DESC', [$uid]);
-    return $rows[0] ?? [];
+    // The invoice this purchase made: two purchases in the same second share time_sell.
+    foreach (mb_q('SELECT * FROM invoice WHERE id_user = ? ORDER BY time_sell DESC', [$uid]) as $row) {
+        if (!in_array($row['id_invoice'], $before, true)) {
+            return $row;
+        }
+    }
+    return [];
 }
 
 const MB_GB = 1073741824;

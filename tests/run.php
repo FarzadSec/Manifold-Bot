@@ -5,6 +5,19 @@
 require_once __DIR__ . '/../manifold/src/Links.php';
 require_once __DIR__ . '/../manifold/src/Profile.php';
 require_once __DIR__ . '/../manifold/src/EmojiTheme.php';
+require_once __DIR__ . '/../manifold/src/Templates.php';
+require_once __DIR__ . '/../manifold/src/Delivery.php';
+// The Happ button needs the growth centre's settings; it has no say in these checks.
+if (!class_exists('ManifoldSales')) {
+    final class ManifoldSales
+    {
+        public static function appKeyboard(string $subUrl): ?string
+        {
+            return null;
+        }
+    }
+}
+$textbotlang = require __DIR__ . '/../manifold/lang/fa.php';
 
 $failures = 0;
 $count = 0;
@@ -31,6 +44,10 @@ $ovpnLink = 'openvpn://' . rtrim(strtr(base64_encode($profile), '+/', '-_'), '='
 $ovpn = ManifoldLinks::openvpnProfile($ovpnLink);
 check('ovpn text', $ovpn['profile'], $profile);
 check('ovpn remark', $ovpn['remark'], 'DE-OVPN-alice');
+check('ovpn without inline login', [$ovpn['username'], $ovpn['password']], ['', '']);
+$withLogin = "# DE-OVPN-bob\nclient\n<auth-user-pass>\nbob_1\nS3cr:et pw\n</auth-user-pass>\n";
+$o = ManifoldLinks::openvpnProfile('openvpn://' . rtrim(strtr(base64_encode($withLogin), '+/', '-_'), '='));
+check('ovpn inline login', [$o['username'], $o['password']], ['bob_1', 'S3cr:et pw']);
 
 $l2tp = ManifoldLinks::l2tp('l2tp://alice:p%40ss@vpn.example.com?ipsec=1&psk=Sh%2Bared#DE-L2TP-alice');
 check('l2tp', $l2tp, ['server' => 'vpn.example.com', 'username' => 'alice', 'password' => 'p@ss', 'psk' => 'Sh+ared', 'ipsec' => true, 'remark' => 'DE-L2TP-alice']);
@@ -70,12 +87,71 @@ check('merge drops unknown protocol', $merged['protocols'], ['wireguard']);
 check('merge keeps other deliverables', $merged['deliver']['sub'], true);
 check('merge sets one deliverable', $merged['deliver']['wg_qr'], true);
 
+// --- plan content: the protocol families -----------------------------------------------------
+$all = ManifoldProfile::DEFAULTS;
+check('all families by default', [ManifoldProfile::hasKind($all, 'xray'), ManifoldProfile::hasKind($all, 'openvpn')], [true, true]);
+// From "all", tapping one protocol takes it out (it used to leave only that one).
+$noVless = ManifoldProfile::toggleProtocol($all, 'vless');
+check('tap from all removes', in_array('vless', $noVless, true) || $noVless === [], false);
+check('tap from all keeps the rest', count($noVless), count(ManifoldProfile::PROTOCOLS) - 1);
+check('last protocol of a family the panel has turns the family off', ManifoldProfile::hasKind(['protocols' => ManifoldProfile::toggleProtocol($all, 'vless', ['vless', 'wireguard', 'openvpn', 'l2tp'])], 'xray'), false);
+check('tap back is all again', ManifoldProfile::toggleProtocol(['protocols' => $noVless], 'vless'), []);
+$vpn = ManifoldProfile::toggleKind($all, 'xray');
+check('V2Ray off leaves the VPN families', $vpn, ['wireguard', 'openvpn', 'l2tp', 'amneziawg']);
+check('V2Ray off', ManifoldProfile::hasKind(['protocols' => $vpn], 'xray'), false);
+check('only VPN preset', ManifoldProfile::onlyKinds(['wireguard', 'openvpn', 'l2tp']), $vpn);
+check('V2Ray back on is all', ManifoldProfile::toggleKind(['protocols' => $vpn], 'xray'), []);
+check('cannot remove the last', ManifoldProfile::toggleKind(['protocols' => ['l2tp']], 'l2tp'), null);
+check('VPN plan inbounds', ManifoldProfile::resolveInbounds(array_merge($p, ['protocols' => $vpn]), $inbounds, $locations), [2, 3]);
+check('count by family', ManifoldProfile::countByKind([1, 2, 3, 5], $inbounds), ['xray' => 2, 'wireguard' => 1, 'openvpn' => 1, 'l2tp' => 0]);
+
+// --- delivery: files, then one short message ----------------------------------------------
+$ovpnLogin = 'openvpn://' . rtrim(strtr(base64_encode("# DE-OVPN-u1\nclient\n<auth-user-pass>\nu1\npw1\n</auth-user-pass>\n"), '+/', '-_'), '=');
+$vpnAccount = ['email' => 'u1', 'sub_url' => 'https://sub.example.com/sub/s1', 'links' => [$wg, $ovpnLogin, 'l2tp://u1:pw1@vpn.example.com?ipsec=1&psk=K1#DE-L2TP-u1']];
+$meta = ['title' => '✅ <b>ready</b>', 'product' => 'Plan', 'location' => 'DE', 'volume' => '50 گیگ', 'days' => '30 روز', 'domain' => 'bot.example.com', 'reply_markup' => null];
+$steps = ManifoldDelivery::compose([$vpnAccount], ManifoldProfile::DEFAULTS, $meta);
+check('vpn plan: steps', array_map(fn($s) => $s['type'] . ($s['name'] ?? ''), $steps), ['documentDE-OVPN-u1.ovpn', 'documentDE-WG-alice.conf', 'text']);
+check('openvpn caption has its login', $steps[0]['caption'], "🔒 <b>OpenVPN</b>\nusername: <code>u1</code>\npassword: <code>pw1</code>");
+$text = $steps[2]['text'];
+check('l2tp values mono', strpos($text, "server: <code>vpn.example.com</code>\nusername: <code>u1</code>\npassword: <code>pw1</code>\npsk: <code>K1</code>") !== false, true);
+check('subscription link for the app', strpos($text, '<code>https://sub.example.com/sub/s1</code>') !== false, true);
+check('username', strpos($text, '<code>u1</code>') !== false, true);
+check('one-tap app link', strpos($text, '<a href="https://bot.example.com/manifold/open.php?app=dtconnect&amp;u=') !== false, true);
+check('order: header, l2tp, sub, username, app', (function ($t) {
+    $at = fn($n) => strpos($t, $n);
+    return $at('ready') < $at('L2TP') && $at('L2TP') < $at('sub.example.com') && $at('sub.example.com') < $at('نام کاربری') && $at('نام کاربری') < $at('open.php');
+})($text), true);
+check('no V2Ray in a vpn plan', strpos($text, 'vless://'), false);
+$noApp = ManifoldProfile::DEFAULTS;
+$noApp['deliver']['app'] = false;
+$steps = ManifoldDelivery::compose([$vpnAccount], $noApp, $meta);
+check('vpn plan without app: no subscription link', strpos(end($steps)['text'], 'sub.example.com'), false);
+$two = ManifoldDelivery::compose([$vpnAccount, array_merge($vpnAccount, ['email' => 'u1_2'])], ManifoldProfile::DEFAULTS, $meta);
+$texts = array_values(array_map(fn($s) => $s['text'], array_filter($two, fn($s) => $s['type'] === 'text')));
+check('two accounts: header once', [strpos($texts[0], 'ready') !== false, strpos($texts[1], 'ready')], [true, false]);
+check('two accounts: numbered', strpos($texts[1], 'کاربر 2 از 2') !== false, true);
+$xray = ['email' => 'u2', 'sub_url' => 'https://sub.example.com/sub/s2', 'links' => ['vless://x@h:1#DE-VLESS-u2']];
+$qr = ManifoldProfile::DEFAULTS;
+$qr['deliver']['qr'] = true;
+$steps = ManifoldDelivery::compose([$xray], $qr, $meta);
+check('subscription QR carries the message', [$steps[0]['type'], $steps[0]['content'], !empty($steps[0]['carries_text'])], ['qr', 'https://sub.example.com/sub/s2', true]);
+check('open link decodes', (function () {
+    $u = ManifoldDelivery::appOpenUrl('https://s.example.com/sub/a+b', 'u_1', 'bot.example.com');
+    parse_str((string) parse_url($u, PHP_URL_QUERY), $q);
+    $d = fn($v) => base64_decode(strtr($v, '-_', '+/'));
+    return [$q['app'], $d($q['u']), $d($q['n'])];
+})(), ['dtconnect', 'https://s.example.com/sub/a+b', 'u_1']);
+check('no open link without the bot address', ManifoldDelivery::appOpenUrl('https://s/x', 'u', ''), '');
+check('template placeholders', ManifoldTemplates::unknownPlaceholders('username', '{username} {usrname}'), ['{usrname}']);
+check('templates have defaults', array_filter(array_keys(ManifoldTemplates::BLOCKS), fn($b) => ManifoldTemplates::defaultText($b) === ''), []);
+
 // --- the DT Connect app: its sign-in link and download page ---------------------------------
 // The app reads dtconnect://login?sub=…&user=… (its QR code, a tapped link, a pasted text).
 check('app sign-in link', ManifoldLinks::appSignIn('https://sub.example.com:2096/sub/ab12cd', 'z7b21tfbhc'), 'dtconnect://login?sub=https%3A%2F%2Fsub.example.com%3A2096%2Fsub%2Fab12cd&user=z7b21tfbhc');
 check('app sign-in link keeps + and spaces apart', ManifoldLinks::appSignIn('https://s.example.com/sub/x?n=a+b', 'کاربر 1'), 'dtconnect://login?sub=https%3A%2F%2Fs.example.com%2Fsub%2Fx%3Fn%3Da%2Bb&user=%DA%A9%D8%A7%D8%B1%D8%A8%D8%B1%201');
 check('app is DT Connect', ManifoldProfile::DEFAULTS['app_name'], 'DT Connect');
-check('app sign-in QR on by default', ManifoldProfile::DEFAULTS['deliver']['app_qr'], true);
+check('app sign-in QR off by default', ManifoldProfile::DEFAULTS['deliver']['app_qr'], false);
+check('subscription QR off by default', ManifoldProfile::DEFAULTS['deliver']['qr'], false);
 check('app page must be a web link', ManifoldProfile::clean(['app_url' => 'javascript:alert(1)']), ['app_url' => '']);
 check('app page kept', ManifoldProfile::clean(['app_url' => ' https://github.com/DataCraft/dt-connect/releases/latest ']), ['app_url' => 'https://github.com/DataCraft/dt-connect/releases/latest']);
 check('merge drops unknown key', array_key_exists('unknown', $merged), false);

@@ -1679,6 +1679,10 @@ elseif ($datain == "systemsms") {
     $stmt->bindParam(':hide_panel', $varhide_panel, PDO::PARAM_STR);
     $stmt->execute();
     $pdo->prepare("UPDATE product SET display_order = id WHERE id = ?")->execute([$pdo->lastInsertId()]);
+    // Manifold Bot: the limits asked while the product was made go into its sale profile.
+    if (class_exists('ManifoldProfile')) {
+        ManifoldProfile::fromNewProduct($randomString, $userdata);
+    }
     sendmessage($from_id, $textbotlang['Admin']['Product']['saveProduct'], $shopkeyboard, 'HTML');
     step('home', $from_id);
 } elseif ($text == $textbotlang['keyboard']['adminSection'] && $adminrulecheck['rule'] == "administrator") {

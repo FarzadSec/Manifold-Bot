@@ -33,10 +33,14 @@ Admins set what each plan creates and hands out, and the bot follows it for ever
 - **Multi-account plans.** A "WireGuard for two" plan makes two accounts, so each person
   gets their own WireGuard config and OpenVPN/L2TP login. Renewals, add-ons, link changes
   and deletions apply to every account of the service.
-- **Delivery per protocol.** Subscription link and QR code, sign-in to the DT Connect app
-  (subscription link + username, a `dtconnect://` sign-in link and a sign-in QR code the
-  app scans), V2Ray links, WireGuard `.conf` files (and QR codes), OpenVPN `.ovpn`
-  profiles and L2TP/IPsec server, username, password and key.
+- **Short delivery per protocol.** OpenVPN `.ovpn` files with their login, WireGuard
+  `.conf` files, then one message: L2TP/IPsec values, the subscription link and username to
+  copy, and a one-tap sign-in link for the DT Connect app. QR codes and V2Ray links are
+  opt-in, and every block of the message is a template edited from the bot.
+- **Plans by protocol family.** V2Ray, WireGuard, OpenVPN and L2TP are switched on and off
+  per plan, so an OpenVPN/L2TP/WireGuard plan never gets a V2Ray config.
+- **Limits asked with the product.** A new Manifold product asks its simultaneous users,
+  IP limit, HWID limit and speed right after its volume and time.
 - **Animated emoji and coloured buttons** across the whole bot from one imported emoji pack.
 - **Rewritten customer texts** in Persian, short and consistent, still editable from the bot.
 - **Growth centre:** reminders in steps, end-of-service and win-back messages, test
@@ -113,7 +117,8 @@ product. A product only stores what it changes.
 | Setting | Meaning |
 |---|---|
 | Locations | Manifold app locations whose inbounds are used; "All" = every inbound |
-| Protocols | Only inbounds of these protocols |
+| Plan content | V2Ray / WireGuard / OpenVPN / L2TP, each on or off (buttons on the page); "OpenVPN · L2TP · WireGuard only" leaves V2Ray out |
+| Protocols (detail) | Single protocols inside those families, each on or off |
 | Fixed inbounds | Exactly these inbounds, ignoring locations and protocols |
 | Accounts per purchase | 1–20; a plan for two people is 2 |
 | Volume | Each account gets the plan's whole volume, or the volume is shared out |
@@ -123,8 +128,17 @@ product. A product only stores what it changes.
 | Speed | Mbps in each direction |
 | Panel group | Group name the accounts get in Manifold |
 | App name | The app the delivery names (default DT Connect) |
-| App download page | A `https://` link shown as a button under the app's sign-in QR code; empty, no button |
+| App download page | A `https://` link shown as a button under the delivery message; empty, no button |
 | Delivery | Which of the items below the customer receives |
+
+The page shows how many inbounds of each family a purchase gets right now, and warns when a
+family of the plan has no enabled inbound or its delivery is switched off.
+
+A new product on a Manifold panel (or on "/all" when there is one) asks, right after its
+volume and time: simultaneous users (OpenVPN/L2TP, single user = 1), IP limit (V2Ray),
+HWID limit (devices for the subscription and the app) and speed. "⏭ Same as the panel"
+leaves one to the panel, "⏩ The rest as the panel" skips the remaining ones. The answers
+are the product's own settings and can be changed later on its page.
 
 Inbounds are picked at purchase time, so an inbound added to a location later is part of
 new purchases without editing products, and a renewal attaches the service to inbounds
@@ -133,7 +147,8 @@ create right now.
 
 Examples:
 
-- *WireGuard for two:* protocols = WireGuard, accounts = 2, volume = whole for each.
+- *OpenVPN, L2TP and WireGuard, no V2Ray:* plan content = V2Ray off.
+- *WireGuard for two:* plan content = WireGuard only, accounts = 2, volume = whole for each.
 - *Unlimited, every protocol and location, for the app:* locations = All, protocols = All,
   accounts = 1, delivery = everything.
 - *50 GB V2Ray for a family of three:* protocols = VLESS/VMess/Trojan, accounts = 3,
@@ -141,20 +156,33 @@ Examples:
 
 ## What the customer receives
 
-After a purchase (or a test account, a link change, a location change, or "📥 Get configs"):
+After a purchase (or a test account, a renewal, a link change, a location change, or
+"📥 Get configs"), for each account:
 
-1. a summary with the subscription QR code (plan, location, volume, duration, and how many
-   people the service is for);
-2. for each account: the subscription link, the app sign-in (link + username and the
-   `dtconnect://login?sub=…&user=…` sign-in link), L2TP/IPsec server, username, password and
-   key, and the V2Ray links;
-3. the DT Connect sign-in QR code of each account: *Scan sign-in QR code* in the app (or
-   *Choose a QR picture* when the message is on the same phone) signs in at once;
-4. WireGuard `.conf` files (and, if chosen, QR codes for the phone app) and OpenVPN `.ovpn`
-   profiles, rendered the same way as Manifold's own config pack.
+1. its OpenVPN `.ovpn` files, each with `username` and `password` under it;
+2. its WireGuard `.conf` files (and, if chosen, a QR code for the phone app), rendered the
+   same way as Manifold's own config pack;
+3. one message: a header (plan, duration, volume; first account only), L2TP/IPsec
+   `server`, `username`, `password` and `psk`, the subscription link and the username in
+   monospace (a tap copies them), and **Sign in to DT Connect automatically**: an https
+   link to the bot's `manifold/open.php`, which hands `dtconnect://login?sub=…&user=…` to the
+   app, since Telegram only makes http(s) links clickable.
 
-The subscription link is offered only when the plan has V2Ray inbounds, since proxy apps
-import nothing else from it.
+Optional, from the sale profile: the subscription QR code (it then carries the message as
+its caption), the app sign-in QR code, the V2Ray links as text, WireGuard QR codes. The
+subscription link is shown for proxy apps only when the plan has V2Ray inbounds; without
+them it is still shown for the app's sign-in.
+
+### Delivery templates
+
+**🧩 Sale and delivery profile → 📝 Delivery templates** lists every block of the message
+(header, user number, under the OpenVPN file, under the WireGuard file, L2TP with and
+without IPsec, subscription link, username, app sign-in link, the QR captions and the
+V2Ray links). Each block shows its text, its placeholders (`{username}`, `{password}`,
+`{server}`, `{psk}`, `{url}`, `{link}`, …) and a sample; a new text can be formatted with
+Telegram's own tools or written as HTML, and Telegram checks it before it is saved. An
+empty block is left out. **👁 Full delivery sample** sends the whole delivery with made-up
+values. Templates are kept per language in the `config` table (scope `mftpl`).
 
 ## Appearance: animated emoji and button colours
 

@@ -47,15 +47,37 @@ $inbounds = [
     ['id' => 1, 'remark' => 'DE-VLESS', 'protocol' => 'vless', 'port' => 443, 'enable' => true],
     ['id' => 2, 'remark' => 'DE-WG', 'protocol' => 'wireguard', 'port' => 51820, 'enable' => true],
     ['id' => 3, 'remark' => 'NL-VLESS', 'protocol' => 'vless', 'port' => 8443, 'enable' => true],
+    ['id' => 4, 'remark' => 'DE-OVPN', 'protocol' => 'openvpn', 'port' => 1194, 'enable' => true],
+    ['id' => 5, 'remark' => 'DE-L2TP', 'protocol' => 'l2tp', 'port' => 1701, 'enable' => true],
 ];
-$locations = [['id' => 1, 'name' => 'Germany', 'inboundIds' => [1, 2]], ['id' => 2, 'name' => 'Netherlands', 'inboundIds' => [3]]];
+$locations = [['id' => 1, 'name' => 'Germany', 'inboundIds' => [1, 2, 4, 5]], ['id' => 2, 'name' => 'Netherlands', 'inboundIds' => [3]]];
 
-$links = function (array $c): array {
+// Like the panel: one link per inbound the account is on, in the panel's link forms.
+$links = function (array $c, array $inboundIds): array {
     $e = rawurlencode($c['email']);
-    return [
-        'vless://' . $c['id'] . '@de.example.com:443?type=tcp&security=reality#DE-VLESS-' . $e,
-        'vless://' . $c['id'] . '@nl.example.com:8443?type=tcp#NL-VLESS-' . $e,
-    ];
+    $password = (string) ($c['password'] ?? 'pw-' . substr(md5($c['email']), 0, 10));
+    $out = [];
+    foreach ($inboundIds as $id) {
+        switch (intval($id)) {
+            case 1:
+                $out[] = 'vless://' . $c['id'] . '@de.example.com:443?type=tcp&security=reality#DE-VLESS-' . $e;
+                break;
+            case 2:
+                $out[] = 'wireguard://ULaQxD24QGq6XBdI9Y4owI9UR9RloDIioN0KJlE3PXE%3D@de.example.com:51820?address=10.0.0.2%2F32&publickey=LLwo23Tdppkf6qAY9oxUfxlvrDyyfu%2FasBIvbgEDNE8%3D#DE-WG-' . $e;
+                break;
+            case 3:
+                $out[] = 'vless://' . $c['id'] . '@nl.example.com:8443?type=tcp#NL-VLESS-' . $e;
+                break;
+            case 4:
+                $profile = "# DE-OVPN-{$c['email']}\nclient\ndev tun\nremote de.example.com 1194\n<auth-user-pass>\n{$c['email']}\n{$password}\n</auth-user-pass>\n";
+                $out[] = 'openvpn://' . rtrim(strtr(base64_encode($profile), '+/', '-_'), '=');
+                break;
+            case 5:
+                $out[] = 'l2tp://' . $e . ':' . rawurlencode($password) . '@de.example.com?ipsec=1&psk=SharedKey123#DE-L2TP-' . $e;
+                break;
+        }
+    }
+    return $out;
 };
 
 switch (true) {
@@ -130,10 +152,10 @@ switch (true) {
         $found = null;
         foreach ($state['clients'] as $c) {
             if (($c['client']['subId'] ?? '') === $subId) {
-                $found = $c['client'];
+                $found = $c;
             }
         }
-        $found ? mf_reply(true, $links($found)) : mf_reply(false, null, 'not found');
+        $found ? mf_reply(true, $links($found['client'], $found['inboundIds'] ?? [])) : mf_reply(false, null, 'not found');
         break;
     case $path === '/panel/api/clients/lastOnline':
         $map = [];
