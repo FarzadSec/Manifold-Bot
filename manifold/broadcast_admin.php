@@ -11,6 +11,10 @@
 //
 // Returns true when it handled the update.
 
+if (!isset($adminrulecheck) || ($adminrulecheck['rule'] ?? '') !== 'administrator') {
+    return false;
+}
+
 $mbTypes = ['sendmessage', 'forwardmessage', 'xdaynotmessage'];
 
 $mbButtons = function (string $btn) use ($textbotlang): ?string {

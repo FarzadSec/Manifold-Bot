@@ -198,8 +198,15 @@ class ManifoldDelivery
             if ($hasWg || $hasOvpn) {
                 $parts[] = self::t('filesBelow');
             }
-            foreach (splitTelegramText(implode("\n\n", $parts)) as $chunk) {
-                telegram('sendmessage', ['chat_id' => $userId, 'text' => $chunk, 'parse_mode' => 'HTML', 'disable_web_page_preview' => true], $token);
+            $chunks = splitTelegramText(implode("\n\n", $parts));
+            // A button that adds the subscription to Happ, under the account's details.
+            $appKb = $hasXray && !empty($deliver['sub']) && $account['sub_url'] !== '' ? ManifoldSales::appKeyboard((string) $account['sub_url']) : null;
+            foreach ($chunks as $n => $chunk) {
+                $msg = ['chat_id' => $userId, 'text' => $chunk, 'parse_mode' => 'HTML', 'disable_web_page_preview' => true];
+                if ($appKb !== null && $n === count($chunks) - 1) {
+                    $msg['reply_markup'] = $appKb;
+                }
+                telegram('sendmessage', $msg, $token);
             }
             // The panel names a link "<inbound>-<account>", so file names already tell
             // the accounts apart.

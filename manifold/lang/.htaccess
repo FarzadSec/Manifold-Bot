@@ -1,0 +1,8 @@
+Options -Indexes
+
+# Manifold Bot: code and texts here are only loaded by the bot, never served.
+Require all denied
+<IfModule !mod_authz_core.c>
+    Order deny,allow
+    Deny from all
+</IfModule>

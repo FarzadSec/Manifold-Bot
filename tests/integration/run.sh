@@ -9,9 +9,9 @@ for t in test_*.php; do
     continue
   fi
   printf '%-34s ' "$t"
-  out=$(php "$t" 2>&1)
+  out=$(php -d display_errors=stderr "$t" 2>&1)
   code=$?
-  echo "$out" | tail -1
+  if [ -n "$out" ]; then echo "$out" | tail -1; else echo "crashed (exit $code)"; fi
   if [ $code -ne 0 ]; then
     echo "$out" | head -40
     status=1

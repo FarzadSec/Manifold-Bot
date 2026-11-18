@@ -32,4 +32,6 @@ return [
     'manifold_account',
     'manifold_reminder',
     'manifold_personal_code',
+    'manifold_adlink',
+    'manifold_adlink_user',
 ];

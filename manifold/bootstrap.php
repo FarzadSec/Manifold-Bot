@@ -12,3 +12,5 @@ require_once __DIR__ . '/src/Audience.php';
 require_once __DIR__ . '/src/PersonalCode.php';
 require_once __DIR__ . '/src/Referral.php';
 require_once __DIR__ . '/src/Outage.php';
+require_once __DIR__ . '/src/Sales.php';
+require_once __DIR__ . '/src/Insights.php';

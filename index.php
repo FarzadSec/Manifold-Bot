@@ -272,6 +272,11 @@ if (floor($TimeLastMessage / 60) >= 1) {
 }
 
 
+// Manifold Bot: an advertising link (/start ad_<code>) is counted, then the bot starts as usual.
+if (strpos($text, "/start ad_") === 0) {
+    ManifoldAdLinks::hit(substr((string) (explode(" ", $text)[1] ?? ''), 3), (string) $from_id, $user);
+    $text = "/start";
+}
 if (strpos($text, "/start ") !== false && $user['step'] != "gettextSystemMessage") {
     $affiliatesid = explode(" ", $text)[1];
     if (!in_array($affiliatesid, ['start', "usertest", "/start", "buy", "help"])) {
@@ -348,6 +353,8 @@ if ($user['joinchannel'] != "active") {
             if (count($channels) == 0) {
                 deletemessage($from_id, $message_id);
                 sendmessage($from_id, $textbotlang['users']['text_start'], $keyboard, 'html');
+                // Manifold Bot: a one-time gift for joining the channels.
+                ManifoldSales::joinGift((string) $from_id);
                 telegram('answerCallbackQuery', [
                     'callback_query_id' => $callback_query_id,
                     'text' => $textbotlang['users']['channel']['confirmed'],
@@ -1482,6 +1489,12 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     }
     if ($DataUserOut['status'] == "on_hold") {
         sendmessage($from_id, $textbotlang['users']['extend']['connectFirst'], null, 'html');
+        return;
+    }
+    // Manifold Bot: renewal only once little is left, when the admin set so.
+    $mgRenewBlocked = ManifoldSales::renewBlocked($DataUserOut);
+    if ($mgRenewBlocked !== null) {
+        sendmessage($from_id, $mgRenewBlocked, null, 'HTML');
         return;
     }
     $eextraprice = json_decode($marzban_list_get['pricecustomvolume'], true);
