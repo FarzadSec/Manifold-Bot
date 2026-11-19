@@ -176,9 +176,10 @@ function telegram($method, $datas = [], $token = null, $allowEmojiFallback = tru
         unset($datas['message_thread_id']);
     }
 
-    // Manifold Bot: animated emoji and button colours chosen by the admin.
-    if ($token === $APIKEY && class_exists('ManifoldEmojiTheme')) {
-        $datas = ManifoldEmojiTheme::apply($datas);
+    // Manifold Bot: animated emoji and button colours chosen by the admin; a reseller's
+    // token (its customers' messages) gets the colours only.
+    if (class_exists('ManifoldEmojiTheme')) {
+        $datas = $token === $APIKEY ? ManifoldEmojiTheme::apply($datas) : ManifoldEmojiTheme::applyStyles($datas);
     }
     $premiumEmojiPayload = null;
     if (function_exists('splitCustomEmojiLabel') && payloadHasCustomEmoji($datas)) {

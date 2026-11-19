@@ -31,6 +31,8 @@ function telegram($method, $datas = [],$botToken = null)
             ];
         }
     }
+    // Manifold Bot: button colours, as the main bot has them.
+    $datas = ManifoldEmojiTheme::applyStyles($datas);
     $url = telegramApiBase() . "/bot" . $ApiToken . "/" . $method;
     $ch = curl_init();
     curl_setopt($ch, CURLOPT_URL, $url);

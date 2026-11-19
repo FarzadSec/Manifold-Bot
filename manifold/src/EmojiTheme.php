@@ -74,6 +74,19 @@ class ManifoldEmojiTheme
         return $datas;
     }
 
+    /**
+     * Colours a call's buttons only. For another bot's token (a reseller's): its owner is not
+     * this bot's, so custom emoji may be refused, while colours need no Premium.
+     */
+    public static function applyStyles(array $datas): array
+    {
+        if (!isset($datas['reply_markup']) || !is_string($datas['reply_markup']) || $datas['reply_markup'] === '' || !self::enabled('styles')) {
+            return $datas;
+        }
+        $datas['reply_markup'] = self::themeMarkup($datas['reply_markup'], [], true);
+        return $datas;
+    }
+
     private static function isHtml(array $datas): bool
     {
         return strtolower((string) ($datas['parse_mode'] ?? '')) === 'html';
