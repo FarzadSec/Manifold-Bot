@@ -191,11 +191,11 @@ function mb_calls_since(int $offset): array
     return $calls;
 }
 
-function mb_post_update(array $update): array
+function mb_post_update(array $update, string $path = '/index.php', ?string $secret = null): array
 {
     $update['update_id'] = ++$GLOBALS['mb']['update'] + random_int(0, 1000) * 100000;
     $offset = mb_log_size();
-    $ch = curl_init('http://127.0.0.1:' . MB_PORT_BOT . '/index.php?secret=' . urlencode(mb_secret()));
+    $ch = curl_init('http://127.0.0.1:' . MB_PORT_BOT . $path . '?secret=' . urlencode($secret ?? mb_secret()));
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode($update, JSON_UNESCAPED_UNICODE),
@@ -210,6 +210,19 @@ function mb_post_update(array $update): array
         $GLOBALS['mb']['fail']++;
     }
     return mb_calls_since($offset);
+}
+
+/** @return array<int, array> every button of one call's reply_markup, reply and inline */
+function mb_markup_buttons(array $call): array
+{
+    $markup = json_decode((string) ($call['params']['reply_markup'] ?? ''), true);
+    $buttons = [];
+    foreach (['keyboard', 'inline_keyboard'] as $kind) {
+        foreach ($markup[$kind] ?? [] as $row) {
+            $buttons = array_merge($buttons, $row);
+        }
+    }
+    return $buttons;
 }
 
 function mb_from(int $uid, string $first = 'Test'): array
