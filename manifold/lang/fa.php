@@ -60,7 +60,7 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
             'volumeEach' => 'هر اکانت کل حجم پلن را دارد',
             'volumeSplit' => 'حجم پلن بین اکانت‌ها تقسیم می‌شود',
             'lineIp' => '📱 IP همزمان (V2Ray): {v}',
-            'lineUser' => '🔐 اتصال همزمان OpenVPN/L2TP: {v}',
+            'lineUser' => '🔐 کاربر همزمان OpenVPN/L2TP/WireGuard: {v}',
             'lineDevice' => '📲 دستگاه‌های مجاز اشتراک و اپ: {v}',
             'lineSpeed' => '⚡️ محدودیت سرعت: {v}',
             'lineGroup' => '🏷 گروه در پنل: {v}',
@@ -89,7 +89,7 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
             'btnVolumeEach' => '📦 حجم: کامل برای هر اکانت',
             'btnVolumeSplit' => '📦 حجم: تقسیم بین اکانت‌ها',
             'btnIp' => '📱 IP همزمان: {v}',
-            'btnUser' => '🔐 OpenVPN/L2TP: {v}',
+            'btnUser' => '🔐 کاربر همزمان: {v}',
             'btnDevice' => '📲 دستگاه: {v}',
             'btnSpeed' => '⚡️ سرعت: {v}',
             'btnGroup' => '🏷 گروه پنل',
@@ -123,7 +123,7 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
 مقدار جدید را بفرستید (برای پاک کردن، ۰ بفرستید).',
             'field_accounts' => 'تعداد اکانت در هر خرید',
             'field_ip_limit' => '📱 تعداد IP همزمان روی اینباندهای V2Ray برای هر اکانت',
-            'field_user_limit' => '🔐 تعداد اتصال همزمان OpenVPN و L2TP برای هر اکانت',
+            'field_user_limit' => '🔐 تعداد کاربر همزمان روی OpenVPN، L2TP و WireGuard برای هر اکانت',
             'field_device_limit' => '📲 تعداد دستگاه‌هایی که می‌توانند اشتراک را بگیرند یا وارد اپ شوند',
             'field_speed_limit' => '⚡️ محدودیت سرعت هر اکانت (مگابیت بر ثانیه، در هر جهت)',
             'field_group' => '🏷 نام گروه این اکانت‌ها در پنل',
@@ -150,7 +150,8 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
             'saved' => '✅ ذخیره شد.',
             'npIntro' => '🧩 این محصول روی Manifold فروخته می‌شود. محدودیت‌های پلن را مشخص کنید (۴ سؤال کوتاه):',
             'npAsk_user_limit' => '👥 <b>چند کاربره؟</b> ({step}/{steps})
-تعداد اتصال همزمان OpenVPN و L2TP برای هر اکانت. تک‌کاربره = ۱',
+تعداد کاربر همزمان روی OpenVPN، L2TP و WireGuard برای هر اکانت، با هم. تک‌کاربره = ۱
+هر اکانت یک کلید WireGuard دارد: دو دستگاه نمی‌توانند همزمان به WireGuard یک لوکیشن وصل شوند. برای این کار، اکانت‌های پلن را ۲ کنید.',
             'npAsk_ip_limit' => '📱 <b>IP لیمیت</b> ({step}/{steps})
 تعداد IP همزمان روی V2Ray برای هر اکانت.',
             'npAsk_device_limit' => '📲 <b>HWID لیمیت</b> ({step}/{steps})
