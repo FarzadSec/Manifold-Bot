@@ -1,14 +1,7 @@
 <?php
 require_once 'config.php';
-require_once __DIR__ . '/manifold/src/EmojiTheme.php';
-// Manifold Bot: the Bot API address can be moved to a self-hosted Bot API server
-// (or a test double) by setting $telegram_api_base in config.php.
-function telegramApiBase(): string
-{
-    global $telegram_api_base;
-    $base = is_string($telegram_api_base ?? null) ? trim($telegram_api_base) : '';
-    return $base !== '' ? rtrim($base, '/') : 'https://api.telegram.org';
-}
+// Manifold Bot: telegramApiBase() and the emoji theme.
+require_once __DIR__ . '/manifold/src/BotApi.php';
 function isTelegramChatIdEmpty($chat_id): bool
 {
     if ($chat_id === null || $chat_id === false) {

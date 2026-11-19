@@ -4,10 +4,9 @@ date_default_timezone_set('Asia/Tehran');
 ini_set('default_charset', 'UTF-8');
 ini_set('error_log', 'error_log');
 ini_set('max_execution_time', '600');
-$rootPath = filter_input(INPUT_SERVER, 'DOCUMENT_ROOT');
-$PHP_SELF = filter_input(INPUT_SERVER, 'PHP_SELF');
-$Pathfile = dirname(dirname($PHP_SELF, 2));
-$Pathfiles = rtrim($rootPath . $Pathfile, '/\\') . '/';
+// Manifold Bot: the bot's root is two levels up (vpnbot/<bot>/); filter_input(INPUT_SERVER)
+// is empty under PHP-FPM and PHP's built-in server.
+$Pathfiles = dirname(__DIR__, 2) . '/';
 require_once 'config.php';
 require_once $Pathfiles . 'function.php';
 require_once $Pathfiles . 'config.php';
