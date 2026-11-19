@@ -123,7 +123,7 @@ product. A product only stores what it changes.
 | Accounts per purchase | 1–20; a plan for two people is 2 |
 | Volume | Each account gets the plan's whole volume, or the volume is shared out |
 | Simultaneous IPs | V2Ray inbounds, per account (`limitIp`) |
-| OpenVPN/L2TP sessions | Per account (`userLimit`) |
+| Simultaneous users | OpenVPN, L2TP and WireGuard together, per account (`userLimit`; WireGuard from Manifold 0.23) |
 | Devices | Devices that may fetch the subscription or sign in to the app (`limitHwid`) |
 | Speed | Mbps in each direction |
 | Panel group | Group name the accounts get in Manifold |
@@ -135,7 +135,7 @@ The page shows how many inbounds of each family a purchase gets right now, and w
 family of the plan has no enabled inbound or its delivery is switched off.
 
 A new product on a Manifold panel (or on "/all" when there is one) asks, right after its
-volume and time: simultaneous users (OpenVPN/L2TP, single user = 1), IP limit (V2Ray),
+volume and time: simultaneous users (OpenVPN, L2TP and WireGuard together, single user = 1), IP limit (V2Ray),
 HWID limit (devices for the subscription and the app) and speed. "⏭ Same as the panel"
 leaves one to the panel, "⏩ The rest as the panel" skips the remaining ones. The answers
 are the product's own settings and can be changed later on its page.

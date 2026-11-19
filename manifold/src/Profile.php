@@ -39,7 +39,7 @@ class ManifoldProfile
         'volume_mode' => 'each',
         // Per account. 0 = no limit.
         'ip_limit' => 0,       // simultaneous IPs on Xray inbounds (limitIp)
-        'user_limit' => 0,     // simultaneous OpenVPN and L2TP sessions (userLimit)
+        'user_limit' => 0,     // simultaneous users on OpenVPN, L2TP and WireGuard together (userLimit)
         'device_limit' => 0,   // devices that may fetch the subscription or sign in to the app (limitHwid)
         'speed_limit' => 0,    // Mbps in each direction
         'group' => '',         // group name on the panel, to find these accounts there
