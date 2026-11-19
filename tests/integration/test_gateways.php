@@ -57,6 +57,9 @@ $c = mb_text($u, '50000');
 mb_check('hidden until 2 payments', !mb_has_button($c, 'mgw_', $u));
 $c = mb_cb($u, 'mgw_' . $g['id']);
 mb_check('direct click refused', mb_contains(mb_texts($c, $u), 'در دسترس نیست'));
+// keyboard.php runs before a new user's row exists, with a stand-in user that has no id.
+$c = mb_text(2299, '/start');
+mb_check("a new user's first message under a payment rule", count(mb_texts($c, 2299)) > 0 && mb_php_errors() === [], json_encode(mb_php_errors(), JSON_UNESCAPED_UNICODE));
 mb_cb($a, 'mg:x:gw:rules');
 mb_cb($a, 'mg:x:gw:r:cart_to_offline');
 mb_text($a, '0,30');

@@ -143,7 +143,8 @@ final class ManifoldGateways
         }
         $paid = null;
         $paidOf = function () use (&$paid, $user) {
-            return $paid ??= self::paidCount((string) $user['id']);
+            // keyboard.php runs before a new user's row exists: such a user has paid nothing.
+            return $paid ??= isset($user['id']) ? self::paidCount((string) $user['id']) : 0;
         };
         $rows = [];
         foreach ($markup['inline_keyboard'] as $row) {
