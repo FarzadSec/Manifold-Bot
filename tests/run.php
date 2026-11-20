@@ -7,6 +7,7 @@ require_once __DIR__ . '/../manifold/src/Profile.php';
 require_once __DIR__ . '/../manifold/src/EmojiTheme.php';
 require_once __DIR__ . '/../manifold/src/Templates.php';
 require_once __DIR__ . '/../manifold/src/Delivery.php';
+require_once __DIR__ . '/../manifold/src/WebhookGuard.php';
 // The Happ button needs the growth centre's settings; it has no say in these checks.
 if (!class_exists('ManifoldSales')) {
     final class ManifoldSales
@@ -195,6 +196,11 @@ $map = ['🔐' => '111', '🛍' => '222'];
 check('theme html', ManifoldEmojiTheme::themeHtml('<b>🔐 buy</b> <code>🔐</code> 🛍️', $map), '<b><tg-emoji emoji-id="111">🔐</tg-emoji> buy</b> <code>🔐</code> <tg-emoji emoji-id="222">🛍️</tg-emoji>');
 check('theme keeps existing', ManifoldEmojiTheme::themeHtml('<tg-emoji emoji-id="5">🔐</tg-emoji>', $map), '<tg-emoji emoji-id="5">🔐</tg-emoji>');
 check('key strips selector', ManifoldEmojiTheme::key("🛍\u{FE0F}"), '🛍');
+
+// --- webhook refusals say why ---------------------------------------------------------------
+check('refused: cloudflare', strpos(ManifoldWebhookGuard::explain('ip', ['REMOTE_ADDR' => '172.70.1.2', 'HTTP_CF_CONNECTING_IP' => '149.154.167.1']), 'Cloudflare (172.70.1.2)') !== false, true);
+check('refused: other address', ManifoldWebhookGuard::explain('ip', ['REMOTE_ADDR' => '203.0.113.9']), 'the request came from 203.0.113.9, which is not a Telegram address');
+check('refused: secret', strpos(ManifoldWebhookGuard::explain('secret', []), 'Update') !== false, true);
 
 echo $failures === 0 ? "ok: $count checks\n" : "$failures of $count checks failed\n";
 exit($failures === 0 ? 0 : 1);

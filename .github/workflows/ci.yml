@@ -31,6 +31,9 @@ jobs:
       - name: Installer syntax
         run: bash -n install.sh
 
+      - name: Installer helpers (shared servers, certificate renewals)
+        run: bash tests/installer.sh
+
       - name: Language layers load
         run: |
           php -r 'foreach (["fa","en"] as $l) { $a = require "manifold/lang/$l.php"; if (!is_array($a) || empty($a["manifold"]["delivery"])) { fwrite(STDERR, "bad $l\n"); exit(1); } } echo "ok\n";'

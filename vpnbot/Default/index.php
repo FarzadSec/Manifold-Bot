@@ -19,14 +19,15 @@ require_once $Pathfiles . 'vendor/autoload.php';
 $ManagePanel = new ManagePanel();
 
 $text_bot_var = json_decode(file_get_contents('text.json'), true);
+// Manifold Bot: refusals answer 403 and are logged (manifold/src/WebhookGuard.php).
 if (!checktelegramip())
-    die("Unauthorized access");
+    ManifoldWebhookGuard::reject('ip');
 
 $textbotlang = languagechange();
 $dataBase = select("botsaz", "*", "bot_token", $ApiToken, "select");
 $agentWebhookSecret = ensureAgentWebhookSecret($dataBase);
 if (!$agentWebhookSecret['created'] && $agentWebhookSecret['secret'] !== '' && !webhookSecretMatches($agentWebhookSecret['secret']))
-    die("Unauthorized access");
+    ManifoldWebhookGuard::reject('secret');
 if (version_compare(PHP_VERSION, MIN_PHP_VERSION, '<')) {
     if ($callback_query_id)
         telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id]);
