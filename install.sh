@@ -977,31 +977,199 @@ ensure_cron() {
 }
 export -f _crontab_present _cron_unit_name _cron_daemon_active ensure_cron
 
-# Refuse to install on a server that already has conflicting software.
-# Only runs on a brand-new install (never on resume / Mirza's own partial state).
-precheck_fresh_server() {
-    local found=()
-    _pkg_installed apache2 && found+=("apache2 (web server)")
-    { _pkg_installed nginx || _pkg_installed nginx-core || _pkg_installed nginx-full; } && found+=("nginx (web server)")
-    { _pkg_installed mysql-server || _pkg_installed_glob 'mysql-server-[0-9]*'; } && found+=("mysql-server")
-    { _pkg_installed mariadb-server || _pkg_installed_glob 'mariadb-server-[0-9]*'; } && found+=("mariadb-server")
-    _pkg_installed phpmyadmin && found+=("phpMyAdmin")
-    # Known VPN panels
-    { [ -d /opt/marzban ] || [ -d /var/lib/marzban ]; } && found+=("Marzban panel")
-    { [ -d /opt/hiddify-manager ] || [ -d /opt/hiddify-config ]; } && found+=("Hiddify panel")
+# Manifold Bot: name of the process listening on a TCP port; empty when the port is free.
+_port_owner() {
+    ss -ltnpH "sport = :$1" 2>/dev/null | grep -o 'users:(("[^"]*"' | head -1 | cut -d'"' -f2
+}
 
-    if [ ${#found[@]} -gt 0 ]; then
+# Manifold Bot: true when nginx's configuration listens on port 80 or 443.
+_nginx_web_listen() {
+    local conf
+    conf=$(nginx -T 2>/dev/null) \
+        || conf=$(cat /etc/nginx/nginx.conf /etc/nginx/conf.d/*.conf /etc/nginx/sites-enabled/* 2>/dev/null)
+    printf '%s\n' "$conf" | sed 's/#.*//' \
+        | grep -Eq '^[[:space:]]*listen[[:space:]]+([^;[:space:]]*:)?(80|443)([[:space:];]|$)'
+}
+
+# Manifold Bot: enabled Apache sites other than the stock ones the installer replaces.
+_apache_own_sites() {
+    local f n out=""
+    for f in /etc/apache2/sites-enabled/*; do
+        [ -e "$f" ] || continue
+        n=$(basename "$f")
+        case "$n" in 000-default.conf|default-ssl.conf|000-default-le-ssl.conf) ;; *) out="$out $n" ;; esac
+    done
+    echo "${out# }"
+}
+
+_nginx_installed() {
+    _pkg_installed nginx || _pkg_installed nginx-core || _pkg_installed nginx-full \
+        || _pkg_installed nginx-light || _pkg_installed nginx-extras
+}
+
+# Refuse to install where the bot would not work or would break something already there.
+# Only runs on a brand-new install (never on resume / Mirza's own partial state).
+# Manifold Bot: other software is fine as long as ports 80/443 and the MySQL server are
+# left to the bot. Nothing is removed or stopped here: each blocker comes with the change
+# the admin can make, and software that stays is listed as left untouched.
+precheck_fresh_server() {
+    local block=() note=() p owner sites
+
+    for p in 80 443; do
+        owner=$(_port_owner "$p")
+        [ -z "$owner" ] && continue
+        # Stock Apache with no sites of its own is taken over by the installer.
+        [ "$owner" = "apache2" ] && [ -z "$(_apache_own_sites)" ] && continue
+        block+=("Port $p is in use by ${owner}|The bot's web server (Apache) needs ports 80 and 443. Move ${owner} to other ports, or install the bot on another server.")
+    done
+
+    if _pkg_installed apache2; then
+        sites=$(_apache_own_sites)
+        [ -n "$sites" ] && block+=("Apache already serves sites: ${sites}|The installer reconfigures Apache and its PHP module, which would change those sites. Install the bot on another server.")
+    fi
+
+    if _nginx_installed && [ "$(_port_owner 80)" != "nginx" ] && [ "$(_port_owner 443)" != "nginx" ]; then
+        if ! _nginx_web_listen; then
+            note+=("nginx does not use ports 80/443: left as it is.")
+        elif systemctl is-enabled --quiet nginx 2>/dev/null; then
+            block+=("nginx is stopped, but starts at boot on port 80/443|After a reboot it would take the ports from Apache. Run 'systemctl disable nginx' (its sites and settings stay), or move its 'listen 80' / 'listen 443' lines to other ports. Then run the installer again.")
+        else
+            note+=("nginx is installed and disabled: left as it is. Its settings listen on port 80/443, so do not start it while the bot runs.")
+        fi
+    fi
+
+    { _pkg_installed mysql-server || _pkg_installed_glob 'mysql-server-[0-9]*'; } \
+        && block+=("A MySQL server is already installed|The installer sets up its own MySQL and its root access, which could affect the databases already there. Install the bot on another server.")
+    { _pkg_installed mariadb-server || _pkg_installed_glob 'mariadb-server-[0-9]*'; } \
+        && block+=("A MariaDB server is already installed|The installer sets up its own database server and its root access, which could affect the databases already there. Install the bot on another server.")
+    _pkg_installed phpmyadmin \
+        && block+=("phpMyAdmin is already installed|It belongs to an existing web and database setup that the installer would change. Install the bot on another server.")
+    # Known VPN panels that manage the web ports and firewall themselves
+    { [ -d /opt/marzban ] || [ -d /var/lib/marzban ]; } \
+        && block+=("Marzban panel found|It manages its own web ports and database. Install the bot on another server.")
+    { [ -d /opt/hiddify-manager ] || [ -d /opt/hiddify-config ]; } \
+        && block+=("Hiddify panel found|It manages ports 80/443 and the firewall itself. Install the bot on another server.")
+
+    if [ ${#block[@]} -gt 0 ]; then
         clear
         banner
-        _sec "Server is not clean"
-        printf " ${C_BAD}●${CR} ${C_BAD}This installer needs a fresh server with no other software installed.${CR}\n"
-        printf " ${C_DIM}Detected conflicting components:${CR}\n"
+        _sec "Cannot install on this server yet"
+        printf " ${C_BAD}●${CR} ${C_BAD}Installing now would break the bot or something already on this server:${CR}\n"
         local f
-        for f in "${found[@]}"; do printf "      ${C_WARN}-${CR} ${C_TXT}%s${CR}\n" "$f"; done
+        for f in "${block[@]}"; do
+            printf "\n   ${C_WARN}-${CR} ${C_TXT}%s${CR}\n" "${f%%|*}"
+            printf "     ${C_DIM}%s${CR}\n" "${f#*|}"
+        done
         echo ""
-        printf " ${C_TXT}Use a clean Ubuntu 22.04/24.04/26.04 or Debian 12/13 server (no web server, database, or panel)${CR}\n"
-        printf " ${C_TXT}or reinstall the OS, then run the installer again.${CR}\n"
+        printf " ${C_DIM}Nothing on this server was changed.${CR}\n"
         return 1
+    fi
+
+    # Software that stays as it is (listed so the admin knows it was seen).
+    { [ -d /etc/x-ui ] || [ -d /usr/local/x-ui ]; } && note+=("3x-ui / x-ui panel: left untouched.")
+    { [ -d /root/WGDashboard ] || [ -d /opt/WGDashboard ]; } && note+=("WGDashboard: left untouched.")
+    _pkg_installed_glob 'postgresql-[0-9]*' && note+=("PostgreSQL: left untouched (the bot uses its own MySQL on port 3306).")
+    if [ -n "$(_port80_cert_list)" ]; then
+        note+=("Certificates that renew on port 80 ($(_port80_cert_list)): Apache will pause for a few seconds during each renewal so they keep renewing.")
+    fi
+    if [ ${#note[@]} -gt 0 ]; then
+        clear
+        banner
+        _sec "Other software on this server"
+        local n
+        for n in "${note[@]}"; do printf "   ${C_OK}●${CR} ${C_TXT}%s${CR}\n" "$n"; done
+        echo ""
+        if [ -t 0 ] && [ "${ARG_YES:-0}" != 1 ]; then
+            printf " ${C_PROMPT}❯${CR} Continue the installation? ${C_DIM}[Y/n]${CR}: "
+            local _go; read -r _go
+            [[ "$_go" =~ ^[Nn]$ ]] && return 1
+        fi
+    fi
+    return 0
+}
+
+# Manifold Bot: once the bot is installed Apache holds port 80, so certificates on this
+# server that renew in standalone mode on port 80 (3x-ui and other panels through acme.sh,
+# the bot's own and other certbot certificates) would stop renewing. Each one gets hooks
+# that stop Apache for the few seconds of a renewal and start it again. Hooks that are
+# already set are left alone and reported. Results: CERT_PROTECTED, CERT_MANUAL.
+APACHE_STOP_HOOK='systemctl stop apache2 2>/dev/null || true'
+APACHE_START_HOOK='systemctl start apache2 2>/dev/null || true'
+ACME_HOMES="${ACME_HOMES:-/root/.acme.sh}"
+LE_RENEWAL_DIR="${LE_RENEWAL_DIR:-/etc/letsencrypt/renewal}"
+
+_acme_conf_value() {   # file key -> value (acme.sh may store hooks base64-encoded)
+    local v
+    v=$(grep "^$2=" "$1" 2>/dev/null | head -1 | cut -d= -f2- | sed "s/^'//; s/'\$//")
+    case "$v" in
+        __ACME_BASE64__START_*__ACME_BASE64__END_)
+            v=${v#__ACME_BASE64__START_}; v=${v%__ACME_BASE64__END_}
+            v=$(printf '%s' "$v" | base64 -d 2>/dev/null) ;;
+    esac
+    printf '%s' "$v"
+}
+
+# Walks the certificates; with "apply" it adds the hooks, otherwise it only lists
+# the ones that renew on port 80.
+_walk_port80_certs() {
+    local mode="$1" home d name conf port pre post
+    CERT_PROTECTED=(); CERT_MANUAL=(); CERT_PORT80=()
+    for home in $ACME_HOMES; do
+        [ -d "$home" ] || continue
+        for d in "$home"/*/; do
+            d=${d%/}; name=$(basename "$d"); name=${name%_ecc}
+            conf="$d/$name.conf"
+            [ -f "$conf" ] && grep -q '^Le_Domain=' "$conf" || continue
+            grep -q "^Le_Webroot='no'" "$conf" || continue
+            port=$(_acme_conf_value "$conf" Le_HTTPPort)
+            [ -n "$port" ] && [ "$port" != 80 ] && continue
+            CERT_PORT80+=("$name")
+            pre=$(_acme_conf_value "$conf" Le_PreHook); post=$(_acme_conf_value "$conf" Le_PostHook)
+            if [ -n "$pre$post" ]; then
+                case "$pre" in *apache2*) ;; *) CERT_MANUAL+=("$name (acme.sh)") ;; esac
+                continue
+            fi
+            [ "$mode" = apply ] || continue
+            sed -i '/^Le_PreHook=/d; /^Le_PostHook=/d' "$conf"
+            printf "Le_PreHook='%s'\nLe_PostHook='%s'\n" "$APACHE_STOP_HOOK" "$APACHE_START_HOOK" >> "$conf"
+            CERT_PROTECTED+=("$name")
+        done
+    done
+    for conf in "$LE_RENEWAL_DIR"/*.conf; do
+        [ -f "$conf" ] || continue
+        name=$(basename "$conf" .conf)
+        grep -Eq '^authenticator[[:space:]]*=[[:space:]]*standalone' "$conf" || continue
+        port=$(sed -n 's/^http01_port[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$conf" | head -1)
+        [ -n "$port" ] && [ "$port" != 80 ] && continue
+        CERT_PORT80+=("$name")
+        if grep -Eq '^(pre|post)_hook[[:space:]]*=' "$conf"; then
+            grep -Eq '^pre_hook[[:space:]]*=.*apache2' "$conf" || CERT_MANUAL+=("$name (certbot)")
+            continue
+        fi
+        [ "$mode" = apply ] || continue
+        awk -v pre="$APACHE_STOP_HOOK" -v post="$APACHE_START_HOOK" \
+            '{ print } /^\[renewalparams\]/ { print "pre_hook = " pre; print "post_hook = " post }' \
+            "$conf" > "$conf.manifold-tmp" && cat "$conf.manifold-tmp" > "$conf"
+        rm -f "$conf.manifold-tmp"
+        CERT_PROTECTED+=("$name")
+    done
+}
+
+_join() { local out="" x; for x in "$@"; do out="${out:+$out, }$x"; done; printf '%s' "$out"; }
+
+_port80_cert_list() {
+    _walk_port80_certs list
+    _join "${CERT_PORT80[@]}"
+}
+
+# Adds the hooks and prints what was done.
+protect_cert_renewals() {
+    _walk_port80_certs apply
+    if [ ${#CERT_PROTECTED[@]} -gt 0 ]; then
+        _kv "Certificates" "$(_dot ok) ${C_OK}keep renewing alongside Apache:${CR} ${C_DIM}$(_join "${CERT_PROTECTED[@]}")${CR}"
+    fi
+    if [ ${#CERT_MANUAL[@]} -gt 0 ]; then
+        _kv "Certificates" "$(_dot warn) ${C_WARN}have their own renewal hooks, check they free port 80:${CR} ${C_DIM}$(_join "${CERT_MANUAL[@]}")${CR}"
     fi
     return 0
 }
@@ -1016,15 +1184,50 @@ repair_mysql() {
     if dpkg-query -W -f='${Package} ${Status}\n' 'mysql-server-[0-9]*' 'mariadb-server-[0-9]*' 2>/dev/null | grep -q 'install ok installed'; then
         return 0
     fi
-    # 2) Hard reset: purge MySQL/MariaDB and wipe its (empty) data dir, then reinstall fresh
+    # 2) Hard reset: purge MySQL/MariaDB, then reinstall fresh.
+    # Manifold Bot: never on data. A data dir that holds any database besides MySQL's own
+    # stops the repair, and the data dir and settings are moved aside, not deleted.
+    local d user_dbs="" ts
+    if [ -d /var/lib/mysql ]; then
+        for d in /var/lib/mysql/*/; do
+            [ -d "$d" ] || continue
+            d=$(basename "$d")
+            case "$d" in
+                mysql|performance_schema|sys|'#innodb_redo'|'#innodb_temp'|'#mysql50#'*|lost+found) ;;
+                *) user_dbs="$user_dbs $d" ;;
+            esac
+        done
+    fi
+    if [ -n "$user_dbs" ]; then
+        echo "MySQL holds databases (${user_dbs# }); the automatic reset was stopped so they stay intact." >&2
+        echo "Fix the database server by hand, or install the bot on another server." >&2
+        return 1
+    fi
     apt-get purge -y 'mysql-server*' 'mysql-client*' 'mysql-community*' 'mariadb-server*' mysql-common >/dev/null 2>&1
-    apt-get autoremove -y >/dev/null 2>&1
-    rm -rf /var/lib/mysql /var/log/mysql /etc/mysql
+    ts=$(date +%Y%m%d%H%M%S)
+    [ -d /var/lib/mysql ] && mv /var/lib/mysql "/var/lib/mysql.before-reset-$ts"
+    [ -d /etc/mysql ] && mv /etc/mysql "/etc/mysql.before-reset-$ts"
+    rm -rf /var/log/mysql
     dpkg --configure -a >/dev/null 2>&1
     apt-get update --allow-releaseinfo-change >/dev/null 2>&1
     return 0
 }
 export -f repair_mysql
+
+# Manifold Bot: create missing tables, run migrations and set the webhook again with the
+# secret the database holds. Runs table.php locally as the web server's user, so a failure
+# stops the step and shows, instead of an HTTP call whose result nobody saw.
+refresh_db_schema() {
+    local dir="$1"
+    [ -f "$dir/table.php" ] || { echo "table.php not found in $dir" >&2; return 1; }
+    cd "$dir" || return 1
+    if id www-data >/dev/null 2>&1; then
+        runuser -u www-data -- php table.php
+    else
+        php table.php
+    fi
+}
+export -f refresh_db_schema
 
 
 install_pause() {
@@ -1321,6 +1524,8 @@ function show_logo() {
     elif [ "$hook_bad" = 1 ]; then st_hook="${C_BAD}▲${CR} ${hook_state}"
     else st_hook="${C_OK}●${CR} set ${C_DIM}· ${pending} pending${CR}"; fi
     if [ "$installed" = 0 ] || [ "$hook_bad" = 1 ]; then st_err="${C_DIM}-${CR}"
+    # Manifold Bot: a 403 is the bot refusing updates; the reason is in its error_log.
+    elif [[ "$err" == *403* ]]; then st_err="${C_BAD}▲${CR} refused, see error_log"
     elif [ -n "$err" ]; then st_err="${C_BAD}▲${CR} ${err:0:26}"
     else st_err="${C_OK}●${CR} none"; fi
     if [ -z "$ssl_days" ]; then st_ssl="${C_DIM}-${CR}"
@@ -1613,19 +1818,33 @@ function import_bot() {
     fi
     echo ""
 
-    run_step "Importing database (${dbname})" \
-        "mysql -h '$dbhost' -u '$dbuser' -p'$dbpass' '$dbname' < '$sql_file'" \
-        || { show_step_error; echo -e "\n ${C_BAD}●${CR} ${C_BAD}Import failed. See details above.${CR}"; echo ""; printf " ${C_PROMPT}❯${CR} Press Enter to return to the menu... "; read -r _; show_menu; return 1; }
+    # Manifold Bot: Apache pauses while the database is replaced and brought up to date.
+    # Telegram keeps the updates and retries them, instead of the bot answering from a
+    # half-loaded database.
+    local _apache_on=0 _schema_ok=1
+    systemctl is-active --quiet apache2 && _apache_on=1
+    [ "$_apache_on" = 1 ] && systemctl stop apache2
 
-    local DOMAIN_NAME=""
-    if [ -f "$CONFIG_PATH" ]; then
-        DOMAIN_NAME=$(grep '^\$domainhosts' "$CONFIG_PATH" | cut -d"'" -f2 | cut -d'/' -f1)
+    if ! run_step "Importing database (${dbname})" \
+        "mysql -h '$dbhost' -u '$dbuser' -p'$dbpass' '$dbname' < '$sql_file'"; then
+        [ "$_apache_on" = 1 ] && systemctl start apache2
+        show_step_error; echo -e "\n ${C_BAD}●${CR} ${C_BAD}Import failed. See details above.${CR}"; echo ""; printf " ${C_PROMPT}❯${CR} Press Enter to return to the menu... "; read -r _; show_menu; return 1
     fi
-    if [ -n "$DOMAIN_NAME" ]; then
-        run_step "Updating database tables" "curl -s 'https://${DOMAIN_NAME}/table.php' > /dev/null" || true
-    fi
+
+    run_step "Updating database tables and webhook" "refresh_db_schema '$(dirname "$CONFIG_PATH")'" \
+        || { show_step_error; _schema_ok=0; }
+    [ "$_apache_on" = 1 ] && systemctl start apache2
 
     echo ""
+    if [ "$_schema_ok" != 1 ]; then
+        printf " ${C_BAD}●${CR} ${C_BAD}The database was imported, but its tables could not be brought up to date (see above).${CR}\n"
+        printf " ${C_DIM}The bot will not answer until this step succeeds. Run option 2 (Update) after fixing the error.${CR}\n"
+        echo ""
+        printf " ${C_PROMPT}❯${CR} Press Enter to return to the menu... "
+        read -r _
+        show_menu
+        return 1
+    fi
     printf " ${C_OK}✔${CR} ${C_OK}Database imported successfully from:${CR} ${C_KEY}${sql_file}${CR}\n"
     echo ""
     printf " ${C_PROMPT}❯${CR} Press Enter to return to the menu... "
@@ -2118,11 +2337,12 @@ preflight() {
         _kv "Network" "$(_dot bad) ${C_BAD}offline (cannot reach GitHub/Telegram)${CR}"; ok=0
     fi
 
+    # Manifold Bot: name what holds the ports; nothing here frees them.
     local b80 b443
-    b80=$(ss -ltnH 'sport = :80' 2>/dev/null | head -1)
-    b443=$(ss -ltnH 'sport = :443' 2>/dev/null | head -1)
+    b80=$(_port_owner 80)
+    b443=$(_port_owner 443)
     if [ -n "$b80" ] || [ -n "$b443" ]; then
-        _kv "Ports 80/443" "$(_dot warn) ${C_WARN}in use (will be freed for Apache/SSL)${CR}"
+        _kv "Ports 80/443" "$(_dot warn) ${C_WARN}in use by ${b80:-—} / ${b443:-—}${CR}"
     else
         _kv "Ports 80/443" "$(_dot ok) ${C_OK}free${CR}"
     fi
@@ -2464,6 +2684,8 @@ function install_bot() {
     else
         echo -e " ${C_OK}●${CR} ${C_DIM}SSL certificate already configured - skipping.${CR}"
     fi
+    # Manifold Bot: Apache now holds port 80; certificates renewing on it keep renewing.
+    protect_cert_renewals
     # ╰─────────────────────────────────────────────────────────────╯
 
     # ╭──────────────────────── PHASE: VHOST ───────────────────────╮
@@ -2964,11 +3186,11 @@ EOF
         fi
     fi
     if [ -f "$CONFIG_PATH" ]; then
-        URL_PATH=$(grep "^\$domainhosts" "$CONFIG_PATH" | cut -d"'" -f2)
-        if [ -n "$URL_PATH" ]; then
-            run_step "Updating database tables" "curl -s 'https://$URL_PATH/table.php' > /dev/null" \
-                || echo -e "\e[91mSetup script execution failed! Check logs.\033[0m"
-        fi
+        # Manifold Bot: run locally so a failure shows (was an unchecked HTTP call).
+        run_step "Updating database tables and webhook" "refresh_db_schema '$(dirname "$CONFIG_PATH")'" \
+            || { show_step_error; echo -e "\e[91mThe database tables could not be brought up to date; the bot may not answer until this succeeds.\033[0m"; }
+        # Manifold Bot: certificates renewing on port 80 keep renewing alongside Apache.
+        protect_cert_renewals
         run_step "Setting vpnbot webhooks" "set_vpnbot_webhooks '$CONFIG_PATH'" \
             || echo -e "\e[93mWarning: vpnbot webhook update failed.\033[0m"
     fi
@@ -3061,7 +3283,11 @@ function remove_bot() {
     }
     sudo apt-get autoremove --purge -y
     sudo apt-get autoclean -y
-    sudo rm -rf /etc/apache2 /var/www/html
+    sudo rm -rf /etc/apache2
+    # Manifold Bot: /var/www/html can hold other sites' files (nginx's default page and
+    # the like); only Apache's stock page goes, and the folder only when it is then empty.
+    grep -qs 'Apache2 .*Default Page' /var/www/html/index.html && sudo rm -f /var/www/html/index.html
+    sudo rmdir /var/www/html 2>/dev/null || echo -e "\e[93mKept /var/www/html: it holds files that are not the bot's.\033[0m" | tee -a "$LOG_FILE"
     echo -e "\e[33mRemoving Apache and PHP configurations...\033[0m" | tee -a "$LOG_FILE"
     sudo a2disconf phpmyadmin.conf &>/dev/null
     sudo rm -f /etc/apache2/conf-available/phpmyadmin.conf

@@ -56,7 +56,7 @@ Admins set what each plan creates and hands out, and the bot follows it for ever
 
 ## Install
 
-On a fresh Ubuntu 22.04/24.04 or Debian 12/13 server with a domain pointed at it:
+On an Ubuntu 22.04/24.04 or Debian 12/13 server with a domain pointed at it:
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/FarzadSec/Manifold-Bot/main/install.sh)
@@ -65,6 +65,14 @@ bash <(curl -fsSL https://raw.githubusercontent.com/FarzadSec/Manifold-Bot/main/
 The script asks for the bot token, the admin's Telegram id, the domain and database
 names, then installs Apache, PHP, MySQL, a Let's Encrypt certificate, the bot and its
 cron jobs, and sets the webhook. Afterwards `manifold-bot` opens its menu.
+
+The server may already run other things (3x-ui, WGDashboard, PostgreSQL, a stopped
+nginx…) as long as ports 80 and 443 and the MySQL server are left to the bot. Before
+changing anything the installer checks this and lists what stays untouched; when it
+refuses, it names the conflict and the change that clears it, and nothing has been
+removed. Certificates that renew on port 80 (3x-ui and other panels through acme.sh,
+certbot certificates) get hooks that pause Apache for the few seconds of a renewal, on
+install and on every update.
 
 While the repository is private, give the script a GitHub token that can read it
 (a fine-grained token with "Contents: read" on this repository):
