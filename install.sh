@@ -13,11 +13,14 @@ if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
         || { echo -e "\033[31m[ERROR]\033[0m Neither curl nor wget is available and apt install failed. Install curl manually and re-run."; exit 1; }
 fi
 
-INSTALL_LOG="/tmp/manifold-bot_install.log"
+INSTALL_LOG="/var/log/manifold-bot_install.log"
 
 # ── Product / repository ─────────────────────────────────────
 PRODUCT_NAME="Manifold Bot"
 GIT_REPO="FarzadSec/Manifold-Bot"
+# GitHub's own number for that repository. It stays when the repository or its owner is
+# renamed, while the old name can then be taken by somebody else.
+GIT_REPO_ID="1461960930"
 GIT_BRANCH="main"
 CLI_NAME="manifold-bot"
 # The repository may be private: a GitHub token (fine-grained, "Contents: read" on this
@@ -44,11 +47,44 @@ gh_curl() {
     fi
 }
 export -f gh_curl
+# Does GIT_REPO still name the project's own repository?
+# 0 = yes, 1 = no: renamed, deleted, or private without a token, 2 = GitHub could not be asked.
+repo_is_ours() {
+    local t="${1-$(gh_token)}" answer code name
+    answer=$(curl -sSL --max-time 8 ${t:+-H "Authorization: Bearer $t"} -w '\n%{http_code}' \
+        "https://api.github.com/repositories/${GIT_REPO_ID}" 2>/dev/null) || return 2
+    code=${answer##*$'\n'}
+    case "$code" in
+        200) ;;
+        404|410|451) return 1 ;;
+        # A token that has run out says nothing about the repository: ask again without it.
+        401) [ -n "$t" ] || return 2; repo_is_ours ""; return $? ;;
+        *) return 2 ;;
+    esac
+    name=$(printf '%s' "$answer" | grep -o '"full_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')
+    [ -n "$name" ] || return 2
+    [ "${name,,}" = "${GIT_REPO,,}" ]
+}
+export -f repo_is_ours
+# Before anything is fetched by name: 1 = stop. A GitHub that cannot be asked is a warning.
+check_repo() {
+    repo_is_ours
+    case $? in
+        0) return 0 ;;
+        1) echo "GitHub no longer knows ${GIT_REPO} as this project's repository (renamed, deleted, or private without a token). Nothing was downloaded." >&2
+           echo "Get the current install command from the project's page; for a private repository save a token with: ${CLI_NAME} token <TOKEN>" >&2
+           return 1 ;;
+        *) echo "Warning: GitHub's API could not be asked whether ${GIT_REPO} is still this project's repository; going on." >&2
+           return 0 ;;
+    esac
+}
+export -f check_repo
 # The source archive of a branch or tag.
 gh_zip_url() { echo "https://api.github.com/repos/${GIT_REPO}/zipball/$1"; }
 # fetch_zip URL FILE: downloads an archive, retrying a dropped connection. When the API
 # refuses (anonymous rate limit), a public repository is fetched from github.com instead.
 fetch_zip() {
+    check_repo || return 1
     gh_curl --retry 3 --retry-delay 2 --max-time 600 -o "$2" "$1" && return 0
     local ref="${1##*/zipball/}"
     [ "$ref" = "$1" ] && return 1
@@ -56,7 +92,7 @@ fetch_zip() {
         || curl -fsSL --retry 3 --max-time 600 -o "$2" "https://github.com/${GIT_REPO}/archive/refs/tags/${ref}.zip"
 }
 export -f fetch_zip
-export GIT_REPO GH_TOKEN_FILE
+export GIT_REPO GIT_REPO_ID GH_TOKEN_FILE CLI_NAME
 
 export DEBIAN_FRONTEND=noninteractive
 export NEEDRESTART_MODE=a
@@ -347,13 +383,30 @@ _link_mirza() {
     chmod +x "$link" 2>/dev/null
 }
 
+# Downloads the current install.sh to FILE; 1 when the download fails or what came is not a
+# whole script of this project (an error page, half a file).
+fetch_own_script() {
+    local file="$1"
+    gh_curl --max-time 15 -H "Accept: application/vnd.github.raw" -o "$file" \
+        "https://api.github.com/repos/${GIT_REPO}/contents/install.sh?ref=${GIT_BRANCH}" 2>/dev/null \
+        || curl -fsSL --max-time 15 -o "$file" \
+            "https://raw.githubusercontent.com/${GIT_REPO}/${GIT_BRANCH}/install.sh" 2>/dev/null \
+        || return 1
+    # Normalize line endings so a CRLF download can never break bash
+    sed -i 's/\r$//' "$file" || return 1
+    [ -s "$file" ] \
+        && head -n1 "$file" | grep -q '^#!/bin/bash' \
+        && grep -q "^GIT_REPO=" "$file" \
+        && grep -q '^process_arguments ' "$file" \
+        && bash -n "$file" 2>/dev/null
+}
+
 # Self-update: every run, fetch the latest script from GitHub, validate it,
 # install it to /root/install.sh, link it into /usr/local/bin, and re-exec.
+MASTER_PATH="/root/install.sh"
+BIN_LINK="/usr/local/bin/${CLI_NAME}"
 function self_update_script() {
-    local MASTER_PATH="/root/install.sh"
-    local BIN_LINK="/usr/local/bin/${CLI_NAME}"
-    local URL="https://api.github.com/repos/${GIT_REPO}/contents/install.sh?ref=${GIT_BRANCH}"
-    local TEMP_FILE="/tmp/manifold-bot_update.sh"
+    local TEMP_PATH TEMP_FILE
     # A server that ran Mirza's script keeps its old habit: `mirza` opens this script too.
     [ -L /usr/local/bin/mirza ] && ln -sf "$MASTER_PATH" /usr/local/bin/mirza 2>/dev/null
 
@@ -361,25 +414,12 @@ function self_update_script() {
     ensure_dns >/dev/null 2>&1
 
     echo -e "\e[33mChecking for the latest script version...\033[0m"
-    rm -f "$TEMP_FILE"
-    gh_curl --max-time 15 -H "Accept: application/vnd.github.raw" -o "$TEMP_FILE" "$URL" 2>/dev/null \
-        || curl -fsSL --max-time 15 -o "$TEMP_FILE" "https://raw.githubusercontent.com/${GIT_REPO}/${GIT_BRANCH}/install.sh" 2>/dev/null
-
-    # Normalize line endings so a CRLF download can never break bash
-    [ -f "$TEMP_FILE" ] && sed -i 's/\r$//' "$TEMP_FILE"
-
-    # Validate the download is a complete, valid bash script (not a 404/HTML/partial)
-    local valid=0
-    if [ -s "$TEMP_FILE" ] \
-       && head -n1 "$TEMP_FILE" | grep -q '^#!/bin/bash' \
-       && grep -q 'process_arguments' "$TEMP_FILE" \
-       && bash -n "$TEMP_FILE" 2>/dev/null; then
-        valid=1
-    fi
-
-    if [ "$valid" -ne 1 ]; then
-        echo -e "\e[91mWarning: could not fetch a valid update (offline / bad download). Using current version.\033[0m"
-        rm -f "$TEMP_FILE"
+    # A folder only root can read or write: nobody else can put a script in its place.
+    TEMP_PATH=$(mktemp -d) || TEMP_PATH=""
+    TEMP_FILE="$TEMP_PATH/install.sh"
+    if [ -z "$TEMP_PATH" ] || ! check_repo || ! fetch_own_script "$TEMP_FILE"; then
+        echo -e "\e[91mWarning: could not fetch a valid update. Using current version.\033[0m"
+        [ -n "$TEMP_PATH" ] && rm -rf "$TEMP_PATH"
         if [ ! -f "$MASTER_PATH" ]; then
             echo -e "\e[91mCritical: cannot install the script for the first time without internet.\033[0m"
             exit 1
@@ -403,7 +443,7 @@ function self_update_script() {
             echo -e "\e[32mNew version found - updating...\033[0m"
         fi
         install -m 0755 "$TEMP_FILE" "$MASTER_PATH" 2>/dev/null || { mv "$TEMP_FILE" "$MASTER_PATH"; chmod +x "$MASTER_PATH"; }
-        rm -f "$TEMP_FILE"
+        rm -rf "$TEMP_PATH"
         _link_mirza "$MASTER_PATH" "$BIN_LINK"
         echo -e "\e[32mUpdated. Restarting with the latest version...\033[0m"
         sleep 1
@@ -411,7 +451,7 @@ function self_update_script() {
     fi
 
     # Already up to date - just make sure it is linked under /usr/local/bin
-    rm -f "$TEMP_FILE"
+    rm -rf "$TEMP_PATH"
     _link_mirza "$MASTER_PATH" "$BIN_LINK"
     echo -e "\e[32mScript is up to date.\033[0m"
 }
@@ -430,17 +470,18 @@ detect_bot_dir() {
 }
 BOT_DIR_DEFAULT="$(detect_bot_dir)"
 CONFIG_FILE_DEFAULT="$BOT_DIR_DEFAULT/config.php"
-LATEST_CACHE="/tmp/.manifold-bot_latest_version"
-IP_CACHE="/tmp/.manifold-bot_server_ip"
 
 # ── Resumable-install state engine ───────────────────────────
 # Survives reboots / network drops. Lets a failed install resume
 # from the last completed phase instead of starting from scratch.
 STATE_DIR="/root/confmirza"
 STATE_FILE="$STATE_DIR/.mirza_install_state"
+# Read back by root, so kept where only root can write.
+LATEST_CACHE="$STATE_DIR/.latest_version"
+IP_CACHE="$STATE_DIR/.server_ip"
 
 state_init() {
-    mkdir -p "$STATE_DIR" 2>/dev/null
+    mkdir -p -m 700 "$STATE_DIR" 2>/dev/null
     if [ ! -f "$STATE_FILE" ]; then
         : > "$STATE_FILE"
         chmod 600 "$STATE_FILE" 2>/dev/null
@@ -1308,6 +1349,7 @@ get_latest_version() {
         fi
     fi
     if [ -n "$v" ]; then
+        mkdir -p -m 700 "$STATE_DIR" 2>/dev/null
         echo "$v" > "$LATEST_CACHE"
         echo "$v"
     fi
@@ -1417,6 +1459,7 @@ get_server_ip() {
     [ -z "$ip" ] && ip=$(curl -fsSL --max-time 4 https://api.ipify.org 2>/dev/null)
     [ -z "$ip" ] && ip=$(hostname -I 2>/dev/null | awk '{print $1}')
     [ -z "$ip" ] && ip="n/a"
+    mkdir -p -m 700 "$STATE_DIR" 2>/dev/null
     echo "$ip" > "$IP_CACHE"
     echo "$ip"
 }
@@ -2584,8 +2627,7 @@ function install_bot() {
             install_pause "Creating bot directory"
         fi
 
-        TEMP_DIR="/tmp/manifold-bot"
-        rm -rf "$TEMP_DIR"; mkdir -p "$TEMP_DIR"
+        TEMP_DIR=$(mktemp -d) || install_pause "Creating a temporary folder"
         run_step "Downloading ${PRODUCT_NAME} (${SRC_LABEL_RESUME})" "fetch_zip '$ZIP_URL' '$TEMP_DIR/bot.zip'" \
             || { show_step_error; install_pause "Downloading bot files"; }
         run_step "Extracting source files" "unzip -o '$TEMP_DIR/bot.zip' -d '$TEMP_DIR'" \
@@ -3019,8 +3061,7 @@ function update_bot() {
         echo -e "\e[91mError: this version of ${PRODUCT_NAME} requires PHP ${PHP_MIN_VERSION}+. The update was aborted and your bot files were left untouched.\033[0m"
         sleep 2; show_menu; return 1
     fi
-    TEMP_DIR="/tmp/manifold-bot_update"
-    rm -rf "$TEMP_DIR"; mkdir -p "$TEMP_DIR"
+    TEMP_DIR=$(mktemp -d) || { echo -e "\e[91mError: no temporary folder could be made.\033[0m"; exit 1; }
     run_step "Downloading ${TARGET_LABEL}" "fetch_zip '$ZIP_URL' '$TEMP_DIR/bot.zip'" \
         || { show_step_error; echo -e "\e[91mError: Failed to download update package.\033[0m"; exit 1; }
     run_step "Extracting update package" "unzip -o -q '$TEMP_DIR/bot.zip' -d '$TEMP_DIR'" \

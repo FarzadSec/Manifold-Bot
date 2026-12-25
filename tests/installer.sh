@@ -17,7 +17,7 @@ check() {   # name actual expected
 extract() {   # function names -> their definitions from install.sh
     local f
     for f in "$@"; do
-        awk -v n="$f" '$0 ~ "^" n "\\(\\) \\{" { on = 1 } on { print } on && /^}/ { exit }' install.sh
+        awk -v n="$f" '$0 ~ "^(function )?" n "\\(\\) \\{" { on = 1 } on { print } on && /^}/ { exit }' install.sh
     done
 }
 eval "$(extract _join _nginx_web_listen _acme_conf_value _walk_port80_certs _port80_cert_list)"
@@ -88,6 +88,71 @@ _walk_port80_certs apply
 check 'second run changes nothing' "${#CERT_PROTECTED[@]}" 0
 check 'second run acme lines' "$(grep -c '^Le_P' "$a_conf")" 2
 check 'second run certbot lines' "$(grep -c '_hook' "$bot_conf")" 2
+
+# --- the repository's name still belongs to the project (SC-03) --------------------------
+eval "$(extract repo_is_ours check_repo fetch_zip fetch_own_script _link_mirza self_update_script)"
+eval "$(grep -E '^(GIT_REPO|GIT_REPO_ID|GIT_BRANCH|CLI_NAME)=' install.sh)"
+check 'repository id' "$GIT_REPO_ID" 1461960930
+gh_token() { printf '%s' "$TOKEN"; }
+gh_curl() { curl -fsSL "$@"; }
+ensure_dns() { :; }
+sleep() { :; }
+# curl as the tests want it: notes every address, answers the repository question with
+# API_CODE and API_NAME, and gives FILE_FROM for a download (none = the download fails).
+curl() {
+    local out="" url="" auth="" a prev=""
+    for a in "$@"; do
+        [ "$prev" = -o ] && out="$a"
+        case "$a" in https://*) url="$a" ;; Authorization:*) auth="$a" ;; esac
+        prev="$a"
+    done
+    echo "$url${auth:+ with token}" >> "$tmp/curl.log"
+    case "$url" in
+        */repositories/*)
+            [ -n "$API_CODE" ] || return 6
+            local code="$API_CODE"
+            [ "$code" = 401 ] && [ -z "$auth" ] && code=200
+            printf '{\n  "id": 1461960930,\n  "full_name": "%s",\n  "parent": { "full_name": "x/y" }\n}\n%s' "$API_NAME" "$code" ;;
+        *)
+            stat -c %a "$(dirname "$out")" > "$tmp/dir_mode"
+            [ -n "$FILE_FROM" ] || return 22
+            cat "$FILE_FROM" > "$out" ;;
+    esac
+}
+ours() { : > "$tmp/curl.log"; API_CODE="$1"; API_NAME="$2"; TOKEN="${3:-}"; repo_is_ours; echo $?; }
+check 'our repository' "$(ours 200 FarzadSec/Manifold-Bot)" 0
+check 'letter case of the name' "$(ours 200 farzadsec/manifold-bot)" 0
+check 'renamed' "$(ours 200 NewOwner/Manifold-Bot)" 1
+check 'deleted or private' "$(ours 404 '')" 1
+check 'rate limit is no answer' "$(ours 403 '')" 2
+check 'offline is no answer' "$(ours '' '')" 2
+check 'an expired token is left out' "$(ours 401 FarzadSec/Manifold-Bot tok)" 0
+FILE_FROM="$tmp/archive"; echo zip > "$tmp/archive"
+zipped() { : > "$tmp/curl.log"; API_CODE="$1"; API_NAME="$2"; TOKEN=""; rm -f "$tmp/bot.zip"; fetch_zip "https://api.github.com/repos/${GIT_REPO}/zipball/main" "$tmp/bot.zip" 2>"$tmp/err"; echo "$? $(cat "$tmp/bot.zip" 2>/dev/null)"; }
+check 'archive of our repository' "$(zipped 200 FarzadSec/Manifold-Bot)" '0 zip'
+check 'nothing is fetched from another one' "$(zipped 200 Stranger/Manifold-Bot) $(grep -vc /repositories/ "$tmp/curl.log")" '1  0'
+check 'offline api: go on' "$(zipped '' '') $(grep -c Warning "$tmp/err")" '0 zip 1'
+
+# --- the script's own update (SC-04) ------------------------------------------------------
+MASTER_PATH="$tmp/master.sh"; BIN_LINK="$tmp/link"
+mkdir "$tmp/t"; export TMPDIR="$tmp/t"
+master() { printf '#!/bin/bash\nGIT_REPO=x\nprocess_arguments() { echo "ran %s $*"; }\nprocess_arguments "$@"\n' "$1"; }
+update() { API_CODE=200; API_NAME="$GIT_REPO"; TOKEN=""; FILE_FROM="$1"; ( self_update_script menu ) 2>&1 | tail -1; }
+master old > "$MASTER_PATH"; master planted > /tmp/manifold-bot_update.sh; master new > "$tmp/new.sh"
+check 'failed download: a planted file is not run' "$(update '' | sed 's/\x1b\[[0-9;]*m//g') $(grep -c planted "$MASTER_PATH")" 'Warning: could not fetch a valid update. Using current version. 0'
+rm -f /tmp/manifold-bot_update.sh
+echo '<html>rate limited</html>' > "$tmp/page"
+update "$tmp/page" > /dev/null
+check 'an error page is not installed' "$(cat "$MASTER_PATH")" "$(master old)"
+head -c 60 "$tmp/new.sh" > "$tmp/half"
+update "$tmp/half" > /dev/null
+check 'half a script is not installed' "$(cat "$MASTER_PATH")" "$(master old)"
+check 'a good one is, and runs' "$(update "$tmp/new.sh")" 'ran new menu'
+check 'it came through a private folder' "$(cat "$tmp/dir_mode")" 700
+check 'nothing left behind' "$(ls -A "$TMPDIR" | wc -l)" 0
+master old > "$MASTER_PATH"
+check 'not from a stranger' "$(API_CODE=200; API_NAME=Stranger/Manifold-Bot; FILE_FROM="$tmp/new.sh"; ( self_update_script ) >/dev/null 2>&1; cat "$MASTER_PATH")" "$(master old)"
+unset -f curl sleep; unset TMPDIR
 
 echo "$count checks, $fail failed"
 [ "$fail" -eq 0 ]
