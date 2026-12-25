@@ -194,5 +194,10 @@ check 'password length and letters' "${#pass} $(printf '%s' "$pass" | tr -d 'A-Z
 check 'passwords differ' "$([ "$pass" != "$(random_secret)" ] && echo yes)" yes
 check 'every generated password uses it' "$(grep -cE '^ *(randomdbpasstxt|randomdbpass|pma_pass)=\$\(random_secret\)' install.sh)" 3
 
+# --- workflows: only the publishing job may write, every action by its commit (SC-07) --------
+check 'actions are pinned' "$(grep -hE '^[ -]*uses:' .github/workflows/*.yml | grep -vcE '@[0-9a-f]{40} # ')" 0
+check 'one job may write' "$(cat .github/workflows/*.yml | grep -c 'contents: write') $(sed -n '/^  publish:/,$p' .github/workflows/release.yml | grep -c 'contents: write')" '1 1'
+check 'the publishing job builds nothing' "$(sed -n '/^  publish:/,$p' .github/workflows/release.yml | grep -cE 'composer|checkout|setup-php')" 0
+
 echo "$count checks, $fail failed"
 [ "$fail" -eq 0 ]
