@@ -88,6 +88,10 @@ and save it for later updates with `manifold-bot token github_pat_xxx`.
 
 New installs live in `/var/www/html/manifoldbot`.
 
+On a web host without this script, open `https://<bot domain>/table.php` once after replacing
+the files with a newer hosting bundle and enter the bot token: it brings the database tables
+up to date.
+
 ## Moving from Mirza Bot
 
 On a server that runs Mirza Bot, choose **7. Migrate from Mirza Bot** in the menu, or run

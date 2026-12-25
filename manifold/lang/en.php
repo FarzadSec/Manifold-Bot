@@ -169,6 +169,13 @@ If every service was found, press the button below.',
             'refusedChanged' => "⛔️ <b>The certificate of <code>{host}</code> has changed and the bot did not connect</b>\nEither you changed the panel's certificate, or somebody is between the bot and the panel. Until you confirm it, buying, renewing and showing services of this panel does not work; the panel's token and password were not sent.\n\nNew certificate:\nNames: <code>{names}</code>\nIssuer: {issuer}\nValid until: {until}\nSHA-256 fingerprint:\n<code>{fp}</code>\n\nFingerprint until now:\n<code>{old}</code>\n\nPress the button below only if you changed the certificate yourself.",
             'refusedShort' => "The SSL certificate of {host} is not confirmed or has changed; the bot's separate message to its owner has the fingerprint and a button to confirm it.",
         ],
+        // table.php opened in a browser (manifold/src/Maintenance.php).
+        'maintenance' => [
+            'ask' => 'This page brings the database tables up to date and sets the webhook again. Enter the bot token (the one BotFather gave you).',
+            'wrong' => 'This is not the bot token.',
+            'button' => 'Update',
+            'done' => '✅ The database tables are up to date and the webhook is set.',
+        ],
         'delivery' => [
             'header' => '✅ <b>Your service is ready</b>',
             'headerTest' => '🎁 <b>Your test account is ready</b>',
