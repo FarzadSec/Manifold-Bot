@@ -1,6 +1,6 @@
 <?php
 // What the web server gives away: table.php asks for the bot token, the schema files answer
-// nobody.
+// nobody, and backups are made outside the web root.
 require __DIR__ . '/harness.php';
 
 mb_setup();
@@ -33,5 +33,26 @@ $out = mb_sh('cd ' . escapeshellarg(mb_run()) . ' && php table.php');
 mb_check('the command line needs no token', in_array('setWebhook', array_column(mb_calls_since($at), 'method'), true) && $out === '', $out);
 [$code, $body, $calls] = web('/db/bootstrap.php');
 mb_check('the schema is not run over the web', $code === 403 && $body === '' && $calls === [], (string) $code);
+
+// --- backups ------------------------------------------------------------------------------------
+mb_q('INSERT INTO botsaz (id_user, bot_token, admin_ids, username, time, setting, hide_panel, webhook_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', ['9301', '777:RESELLER', '[]', 'res_bot', '0', '{}', '{}', 's']);
+@mkdir(mb_run() . '/vpnbot/9301res_bot/data', 0777, true);
+file_put_contents(mb_run() . '/vpnbot/9301res_bot/data/1.json', '{}');
+$cron = mb_run() . '/cronbot';
+// Folders where the web root's copies would go: a backup made there would fail.
+foreach (['file.zip', 'file.tar', 'backup_' . date('Y-m-d') . '.sql'] as $name) {
+    @mkdir("$cron/$name");
+}
+file_put_contents("$cron/file.tar.gz", 'left by a stopped run');
+$before = glob(sys_get_temp_dir() . '/manifold-bot-????????????????????????????????') ?: [];
+$sent = array_values(array_filter(mb_cron('backupbot'), fn($c) => strtolower($c['method']) === 'senddocument'));
+mb_check('the reseller archive and the dump are sent', count($sent) === 2 && $sent[0]['params']['document'] === '@file:file.zip' && $sent[1]['params']['document'] === '@file:backup_' . date('Y-m-d') . '.sql', json_encode($sent));
+mb_check('an old archive in the web root goes', !file_exists("$cron/file.tar.gz"));
+mb_check('no copy stays behind', (glob(sys_get_temp_dir() . '/manifold-bot-????????????????????????????????') ?: []) === $before && (glob(mb_run() . '/storage/cache/manifold-bot-*') ?: []) === []);
+foreach (['file.zip', 'file.tar', 'backup_' . date('Y-m-d') . '.sql'] as $name) {
+    @rmdir("$cron/$name");
+}
+$mode = mb_sh('php -r ' . escapeshellarg('require "' . mb_run() . '/manifold/src/PrivateDir.php"; $d = ManifoldPrivateDir::make(); echo decoct(fileperms($d) & 0777), " ", strlen(basename($d));'));
+mb_check('the folder is private and has a random name', $mode === '700 45', $mode);
 
 mb_done();

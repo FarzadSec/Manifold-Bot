@@ -19,6 +19,8 @@
 </Files>
 <IfModule mod_alias.c>
     RedirectMatch 404 /\.git
+    # Manifold Bot: development files never belong in the web root.
+    RedirectMatch 404 ^/tests(/|$)
 </IfModule>
 <Files "*.json">
     Require all denied
@@ -29,6 +31,10 @@
 <Files "*.zip">
     Require all denied
 </Files>
+# Manifold Bot: archives and dumps in every format.
+<FilesMatch "(?i)\.(gz|tgz|tar|bz2|tbz2?|xz|txz|zst|7z|rar|zip|sql|sqlite3?|db|bak|old|orig|swp|dump)$">
+    Require all denied
+</FilesMatch>
 
 Options -Indexes
 

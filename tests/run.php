@@ -2,6 +2,11 @@
 // Manifold Bot: unit tests for the Manifold integration that need no database, panel or
 // Telegram. Run with: php tests/run.php
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit;
+}
+
 require_once __DIR__ . '/../manifold/src/Links.php';
 require_once __DIR__ . '/../manifold/src/Profile.php';
 require_once __DIR__ . '/../manifold/src/EmojiTheme.php';

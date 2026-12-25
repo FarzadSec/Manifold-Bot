@@ -5,6 +5,11 @@
 //
 // Usage from a test file:  require 'harness.php'; mb_setup(); mb_text(2001, '/start');
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit;
+}
+
 const MB_ADMIN = 1000;
 const MB_PORT_BOT = 18080;
 const MB_PORT_TG = 18081;
