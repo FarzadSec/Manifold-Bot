@@ -8,6 +8,7 @@ require_once __DIR__ . '/../manifold/src/EmojiTheme.php';
 require_once __DIR__ . '/../manifold/src/Templates.php';
 require_once __DIR__ . '/../manifold/src/Delivery.php';
 require_once __DIR__ . '/../manifold/src/WebhookGuard.php';
+require_once __DIR__ . '/../manifold/src/Iranpay1.php';
 // The Happ button needs the growth centre's settings; it has no say in these checks.
 if (!class_exists('ManifoldSales')) {
     final class ManifoldSales
@@ -201,6 +202,19 @@ check('key strips selector', ManifoldEmojiTheme::key("🛍\u{FE0F}"), '🛍');
 check('refused: cloudflare', strpos(ManifoldWebhookGuard::explain('ip', ['REMOTE_ADDR' => '172.70.1.2', 'HTTP_CF_CONNECTING_IP' => '149.154.167.1']), 'Cloudflare (172.70.1.2)') !== false, true);
 check('refused: other address', ManifoldWebhookGuard::explain('ip', ['REMOTE_ADDR' => '203.0.113.9']), 'the request came from 203.0.113.9, which is not a Telegram address');
 check('refused: secret', strpos(ManifoldWebhookGuard::explain('secret', []), 'Update') !== false, true);
+
+// --- iranpay1: an authority counts for its own order ----------------------------------------
+$free = fn() => false;
+$taken = fn() => true;
+$order = ['id_order' => 'ab12', 'dec_not_confirmed' => 'A1'];
+check('authority of the order', ManifoldIranpay1::authority($order, 'A1', $taken), 'A1');
+check('authority of another order', ManifoldIranpay1::authority($order, 'A2', $free), null);
+check('no authority', [ManifoldIranpay1::authority($order, '', $free), ManifoldIranpay1::authority($order, ['A1'], $free)], [null, null]);
+check('none stored: a free one', ManifoldIranpay1::authority(['id_order' => 'ab12', 'dec_not_confirmed' => null], 'A9', $free), 'A9');
+check('none stored: another order has it', ManifoldIranpay1::authority(['id_order' => 'ab12', 'dec_not_confirmed' => ''], 'A9', $taken), null);
+check('answer without details fits', ManifoldIranpay1::mismatch(['status' => 100], 'ab12', '5000'), '');
+check('answer in rials or tomans fits', [ManifoldIranpay1::mismatch(['hash_id' => 'ab12', 'amount' => '50,000'], 'ab12', '5000'), ManifoldIranpay1::mismatch(['data' => ['Amount' => 5000]], 'ab12', '5000')], ['', '']);
+check('answer for another order or amount', [ManifoldIranpay1::mismatch(['Hash_id' => 'cd34'], 'ab12', '5000') !== '', ManifoldIranpay1::mismatch(['amount' => 40000], 'ab12', '5000') !== ''], [true, true]);
 
 echo $failures === 0 ? "ok: $count checks\n" : "$failures of $count checks failed\n";
 exit($failures === 0 ? 0 : 1);

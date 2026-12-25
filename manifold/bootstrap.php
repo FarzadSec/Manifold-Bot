@@ -16,5 +16,6 @@ require_once __DIR__ . '/src/Outage.php';
 require_once __DIR__ . '/src/Sales.php';
 require_once __DIR__ . '/src/Insights.php';
 require_once __DIR__ . '/src/Gateways.php';
+require_once __DIR__ . '/src/Iranpay1.php';
 require_once __DIR__ . '/src/Business.php';
 require_once __DIR__ . '/src/WebhookGuard.php';
