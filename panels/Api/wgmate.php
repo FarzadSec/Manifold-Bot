@@ -2,23 +2,23 @@
 function request_wgmate($location, $method, $path, $body = null)
 {
     $panel = select("marzban_panel", "*", "name_panel", $location, "select");
-    $ch = curl_init(rtrim($panel['url_panel'], '/') . '/api' . $path);
+    $url = rtrim($panel['url_panel'], '/') . '/api' . $path;
+    $headers = array(
+        'Accept: application/json',
+        'Content-Type: application/json',
+        'X-API-Key: ' . $panel['password_panel']
+    );
+    $ch = curl_init($url);
     curl_setopt_array($ch, array(
         CURLOPT_CUSTOMREQUEST => $method,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT_MS => ($GLOBALS['request_exec_timeout'] ?? null) ?: 30000,
-        CURLOPT_SSL_VERIFYPEER => false,
-        CURLOPT_SSL_VERIFYHOST => false,
-        CURLOPT_HTTPHEADER => array(
-            'Accept: application/json',
-            'Content-Type: application/json',
-            'X-API-Key: ' . $panel['password_panel']
-        ),
+        CURLOPT_HTTPHEADER => $headers,
     ));
     if ($body !== null) {
         curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body));
     }
-    $response = curl_exec($ch);
+    $response = ManifoldTls::exec($ch, $url, $headers);
     if ($response === false) {
         $error = curl_error($ch);
         return array('status' => null, 'body' => null, 'error' => $error);

@@ -1,6 +1,8 @@
 <?php
 require_once 'vendor/autoload.php';
 require 'config.php';
+// Manifold Bot: panel certificates are checked (manifold/src/Tls.php).
+require_once __DIR__ . '/manifold/src/Tls.php';
 ini_set('error_log', 'error_log');
 
 const MIN_PHP_VERSION = PHP_VERSION_ID >= 80500 ? '8.5.12' : '8.4.27';
@@ -1023,11 +1025,10 @@ function outputlink($text)
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_TIMEOUT_MS, ($GLOBALS['request_exec_timeout'] ?? null) ?: 10000);
     curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
     $userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36';
     curl_setopt($ch, CURLOPT_USERAGENT, $userAgent);
-    $response = curl_exec($ch);
+    // Manifold Bot: the certificate is checked; a subscription server's own one is kept on first sight.
+    $response = ManifoldTls::exec($ch, (string) $text, [], ['first' => true]);
     if ($response === false) {
         return null;
     } else {

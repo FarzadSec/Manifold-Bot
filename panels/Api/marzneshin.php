@@ -28,7 +28,7 @@ function token_panelm($code_panel){
     );
     $curl_token = curl_init($url_get_token);
     curl_setopt_array($curl_token, $options);
-    $token = curl_exec($curl_token);
+    $token = ManifoldTls::exec($curl_token, $url_get_token, $options[CURLOPT_HTTPHEADER]);
     if (curl_error($curl_token)) {
         $token = [];
         $token['error'] = curl_error($curl_token);

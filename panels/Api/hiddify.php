@@ -11,11 +11,12 @@ function getdatauser($username, $location)
     curl_setopt($ch, CURLOPT_HTTPGET, true);
     curl_setopt($ch, CURLOPT_TIMEOUT_MS, ($GLOBALS['request_exec_timeout'] ?? null) ?: 4000);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, array(
+    $headers = array(
         'Authorization: Basic ' . base64_encode("{$marzban_list_get['secret_code']}:")
-    ));
+    );
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 
-    $output = curl_exec($ch);
+    $output = ManifoldTls::exec($ch, $url, $headers);
     $data_useer = json_decode($output, true);
     if (isset($data_useer['message']))
         return $data_useer;

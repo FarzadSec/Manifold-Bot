@@ -10,6 +10,7 @@ require_once __DIR__ . '/../manifold/src/Delivery.php';
 require_once __DIR__ . '/../manifold/src/WebhookGuard.php';
 require_once __DIR__ . '/../manifold/src/Iranpay1.php';
 require_once __DIR__ . '/../manifold/src/SubAddress.php';
+require_once __DIR__ . '/../manifold/src/Tls.php';
 // The Happ button needs the growth centre's settings; it has no say in these checks.
 if (!class_exists('ManifoldSales')) {
     final class ManifoldSales
@@ -221,6 +222,18 @@ check('answer for another order or amount', [ManifoldIranpay1::mismatch(['Hash_i
 check('address: IPv4', ManifoldSubAddress::network('203.0.113.9'), '203.0.113.9');
 check('address: IPv4 in IPv6', ManifoldSubAddress::network('::ffff:203.0.113.9'), '203.0.113.9');
 check('address: IPv6 by its /64', ManifoldSubAddress::network('2001:db8:1:2:aaaa::1'), '2001:db8:1:2::/64');
+
+// --- certificates of panel connections --------------------------------------------------------
+check('tls key', [ManifoldTls::key('https://Panel.example.com/x'), ManifoldTls::key('https://10.0.0.1:2053/mp'), ManifoldTls::key('http://a.example.com')], ['panel.example.com:443', '10.0.0.1:2053', null]);
+check('tls: checked by default', ManifoldTls::options('https://a.example.com/x', []), [CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2]);
+check('tls: a kept key', ManifoldTls::options('https://a.example.com/x', ['pin' => 'sha256//k']), [CURLOPT_SSL_VERIFYPEER => false, CURLOPT_SSL_VERIFYHOST => 0, CURLOPT_PINNEDPUBLICKEY => 'sha256//k']);
+$byName = ManifoldTls::options('https://10.0.0.1:2053/mp/panel?x=1', ['name' => 'p.example.com'], ['Accept: a']);
+check('tls: by the certificate\'s name', [$byName[CURLOPT_URL], $byName[CURLOPT_CONNECT_TO], $byName[CURLOPT_HTTPHEADER], $byName[CURLOPT_SSL_VERIFYPEER], $byName[CURLOPT_SSL_VERIFYHOST]], ['https://p.example.com:2053/mp/panel?x=1', ['p.example.com:2053:10.0.0.1:2053'], ['Accept: a', 'Host: 10.0.0.1:2053'], true, 2]);
+check('tls: name of a certificate', [ManifoldTls::pickName(['10.0.0.1', '*.example.com', 'p.example.com']), ManifoldTls::pickName(['*.example.com']), ManifoldTls::pickName(['10.0.0.1'])], ['p.example.com', 'panel.example.com', null]);
+foreach (['fa', 'en'] as $l) {
+    $texts = (require __DIR__ . "/../manifold/lang/$l.php")['manifold']['tls'];
+    check("tls texts $l", array_diff(['ask', 'btnTrust', 'trusted', 'stale', 'pinnedFirst', 'keptName', 'refusedNew', 'refusedChanged', 'refusedShort'], array_keys($texts)), []);
+}
 
 echo $failures === 0 ? "ok: $count checks\n" : "$failures of $count checks failed\n";
 exit($failures === 0 ? 0 : 1);

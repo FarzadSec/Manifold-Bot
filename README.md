@@ -113,7 +113,11 @@ keeps their names and subscription links), then switch the bot's panel to Manifo
    with the base path (`https://panel.example.com:2053/mpanel`) and the token.
 
 The bot checks the address and token before saving the panel, then shows the inbounds and
-locations it found. Optional: define **App → Locations** in Manifold (Germany, Netherlands…)
+locations it found. It also checks the panel's certificate, for every panel type: one from a
+public authority needs nothing, also when it is renewed (the panel has to send the full
+chain); for any other (self-signed, expired) the bot shows its SHA-256 fingerprint and connects once you confirm it, and refuses a
+different one later until you confirm that. Panels added before this check existed go on: their
+certificate is saved on the first connection and the bot tells you. Optional: define **App → Locations** in Manifold (Germany, Netherlands…)
 to sell by location; each location gathers inbounds of any server and protocol.
 
 ## Sale profiles

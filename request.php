@@ -1,5 +1,7 @@
 <?php
 require_once 'config.php';
+// Manifold Bot: panel certificates are checked (manifold/src/Tls.php).
+require_once __DIR__ . '/manifold/src/Tls.php';
 
 class CurlRequest {
     private $url;
@@ -41,7 +43,6 @@ class CurlRequest {
         curl_setopt($ch, CURLOPT_CUSTOMREQUEST, strtoupper($method));
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_TIMEOUT_MS, $this->timeout);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
 
         $finalHeaders = $this->prepareHeaders();
         if (!empty($finalHeaders)) {
@@ -57,7 +58,7 @@ class CurlRequest {
             curl_setopt($ch, CURLOPT_POSTFIELDS, $data);
         }
 
-        $response = curl_exec($ch);
+        $response = ManifoldTls::exec($ch, (string) $this->url, $finalHeaders);
         if (curl_errno($ch)) {
             $error = curl_error($ch);
             return [

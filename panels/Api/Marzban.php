@@ -139,12 +139,13 @@ function getusers($location, $status)
     curl_setopt($ch, CURLOPT_HTTPGET, true);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_TIMEOUT_MS, ($GLOBALS['request_exec_timeout'] ?? null) ?: 10000);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, array(
+    $headers = array(
         'Accept: application/json',
         'Authorization: ' . $header_value . $Check_token['access_token']
-    ));
+    );
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 
-    $output = curl_exec($ch);
+    $output = ManifoldTls::exec($ch, $url, $headers);
     $data_useer = json_decode($output, true);
     return $data_useer;
 }
@@ -163,12 +164,13 @@ function getinbounds($location)
     curl_setopt($ch, CURLOPT_HTTPGET, true);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_TIMEOUT_MS, ($GLOBALS['request_exec_timeout'] ?? null) ?: 10000);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, array(
+    $headers = array(
         'Accept: application/json',
         'Authorization: ' . $header_value . $Check_token['access_token']
-    ));
+    );
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 
-    $output = curl_exec($ch);
+    $output = ManifoldTls::exec($ch, $url, $headers);
     $inbounds = json_decode($output, true);
     return $inbounds;
 }
@@ -349,12 +351,13 @@ function Get_System_Stats($location)
     curl_setopt($ch, CURLOPT_HTTPGET, true);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_TIMEOUT_MS, ($GLOBALS['request_exec_timeout'] ?? null) ?: 10000);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, array(
+    $headers = array(
         'Accept: application/json',
         'Authorization: ' . $header_value . $Check_token['access_token']
-    ));
+    );
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 
-    $output = curl_exec($ch);
+    $output = ManifoldTls::exec($ch, $url, $headers);
     $Get_System_Stats = json_decode($output, true);
     return $Get_System_Stats;
 }
@@ -436,7 +439,7 @@ function Modifyuser_node($location, $id_node, array $data)
     $headers[] = 'Content-Type: application/json';
     curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 
-    $result = curl_exec($ch);
+    $result = ManifoldTls::exec($ch, $url, $headers);
     $data_useer = json_decode($result, true);
     return $data_useer;
 }

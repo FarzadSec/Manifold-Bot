@@ -462,11 +462,10 @@ class IBSng
         curl_setopt($this->handler, CURLOPT_RETURNTRANSFER, TRUE);
 //        curl_setopt($this->handler, CURLOPT_FOLLOWLOCATION, TRUE);
         curl_setopt($this->handler, CURLOPT_USERAGENT, $this->agent);
-        curl_setopt($this->handler, CURLOPT_SSL_VERIFYHOST, false);
-        curl_setopt($this->handler, CURLOPT_SSL_VERIFYPEER, false);
         curl_setopt($this->handler, CURLOPT_COOKIEFILE, $this->getCookie());
         curl_setopt($this->handler, CURLOPT_COOKIEJAR, $this->getCookie());
-        $output = curl_exec($this->handler);
+        // Manifold Bot: the certificate is checked (manifold/src/Tls.php), on the port used here.
+        $output = \ManifoldTls::exec($this->handler, preg_replace('~^(https?://[^/:?#]+)(:\d+)?~i', '$1:' . $this->port, $url));
         if (curl_errno($this->handler) != 0) {
             $curlError = curl_error($this->handler);
             throw new \Exception('Curl Error: ' . $curlError . $url);

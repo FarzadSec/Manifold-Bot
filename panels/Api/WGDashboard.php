@@ -6,9 +6,14 @@ ini_set('error_log', 'error_log');
 function get_userwg($username, $namepanel)
 {
     $marzban_list_get = select("marzban_panel", "*", "name_panel", $namepanel, "select");
+    $url = $marzban_list_get['url_panel'] . '/api/getWireguardConfigurationInfo?configurationName=' . $marzban_list_get['inboundid'];
+    $headers = array(
+        'Accept: application/json',
+        'wg-dashboard-apikey: ' . $marzban_list_get['password_panel']
+    );
     $curl = curl_init();
     curl_setopt_array($curl, array(
-        CURLOPT_URL => $marzban_list_get['url_panel'] . '/api/getWireguardConfigurationInfo?configurationName=' . $marzban_list_get['inboundid'],
+        CURLOPT_URL => $url,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_ENCODING => '',
         CURLOPT_MAXREDIRS => 10,
@@ -16,12 +21,9 @@ function get_userwg($username, $namepanel)
         CURLOPT_FOLLOWLOCATION => true,
         CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
         CURLOPT_CUSTOMREQUEST => 'GET',
-        CURLOPT_HTTPHEADER => array(
-            'Accept: application/json',
-            'wg-dashboard-apikey: ' . $marzban_list_get['password_panel']
-        ),
+        CURLOPT_HTTPHEADER => $headers,
     ));
-    $response = json_decode(curl_exec($curl), true);
+    $response = json_decode(ManifoldTls::exec($curl, $url, $headers), true);
     if (!$response['status'])
         return $response;
     $configurationPeers = $response['data']['configurationPeers'];

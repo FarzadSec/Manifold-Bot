@@ -806,6 +806,10 @@ if ($datain == "paygwback") {
         sendmessage($from_id, $textbotlang['Admin']['managepanel']['invalidDomain'], $backadmin, 'HTML');
         return;
     }
+    // Manifold Bot: a certificate that is not public is confirmed first (manifold/src/Tls.php).
+    if (mf_tls_ask($text, $from_id, 'add_link_panel')) {
+        return;
+    }
     savedata("save", "url_panel", $text);
     $paneltype = json_decode($user['Processing_value'], true)['type'];
     if ($paneltype == "hiddify") {
@@ -2773,6 +2777,10 @@ elseif ($datain == "systemsms") {
         sendmessage($from_id, $textbotlang['Admin']['managepanel']['invalidDomain'], $backadmin, 'HTML');
         return;
     }
+    // Manifold Bot: a certificate that is not public is confirmed first (manifold/src/Tls.php).
+    if (mf_tls_ask($text, $from_id, 'GeturlNew')) {
+        return;
+    }
     $typepanel = select("marzban_panel", "*", "name_panel", $user['Processing_value'], "select");
     outtypepanel($typepanel['type'], $textbotlang['Admin']['managepanel']['changedUrlPanel']);
     update("marzban_panel", "url_panel", $text, "name_panel", $user['Processing_value']);
@@ -2792,6 +2800,10 @@ elseif ($datain == "systemsms") {
 } elseif ($user['step'] == "GeturlNewx") {
     if (!filter_var($text, FILTER_VALIDATE_URL)) {
         sendmessage($from_id, $textbotlang['Admin']['managepanel']['invalidDomain'], $backadmin, 'HTML');
+        return;
+    }
+    // Manifold Bot: a certificate that is not public is confirmed first (manifold/src/Tls.php).
+    if (mf_tls_ask($text, $from_id, 'GeturlNewx')) {
         return;
     }
     $typepanel = select("marzban_panel", "*", "name_panel", $user['Processing_value'], "select");
