@@ -88,6 +88,16 @@ and save it for later updates with `manifold-bot token github_pat_xxx`.
 
 New installs live in `/var/www/html/manifoldbot`.
 
+Port 80 only answers certificate checks and sends everything else to https. phpMyAdmin is
+not open to the internet, on new servers and after an update alike; open it through SSH from
+your own computer (the installer and `manifold-bot` → Help show the line for your server):
+
+```bash
+ssh -L 8080:127.0.0.2:80 root@SERVER
+```
+
+then `http://localhost:8080/phpmyadmin`, with the database user and password in `config.php`.
+
 On a web host without this script, open `https://<bot domain>/table.php` once after replacing
 the files with a newer hosting bundle and enter the bot token: it brings the database tables
 up to date.
@@ -283,6 +293,8 @@ manifold-bot remove       remove the bot
   and a fake Manifold panel (purchase, reminders, broadcasts, follow-ups, referral, outages,
   gateways…). `tests/lint.sh` also fails on compile-time deprecations
   (`PHP_LINT=<php 8.4 binary> tests/lint.sh`).
+- `tests/installer.sh` checks the installer's helpers, `tests/apache.sh` the Apache sites it
+  writes and the `.htaccess` rules against a real Apache.
 - `$telegram_api_base` in `config.php` points the bot at a self-hosted Bot API server;
   updates relayed by one are checked by the webhook secret instead of Telegram's addresses.
 - A release is cut by changing `version` on `main`: the release workflow publishes that

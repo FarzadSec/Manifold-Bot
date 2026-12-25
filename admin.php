@@ -8066,6 +8066,8 @@ if (isset($update["inline_query"])) {
     }
     $contentconfig = file_get_contents($dirsource . "/config.php");
     $new_code = str_replace('BotTokenNew', $userdate['token'], $contentconfig);
+    // Manifold Bot: it holds the bot's token, so only the web server's account reads it.
+    @chmod($dirsource . "/config.php", 0600);
     file_put_contents($dirsource . "/config.php", $new_code);
     $agent_secret = bin2hex(random_bytes(24));
     setAgentWebhook($userdate['token'], $userdate['id_user'], $userdate['username'], $agent_secret);

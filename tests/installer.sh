@@ -154,5 +154,45 @@ master old > "$MASTER_PATH"
 check 'not from a stranger' "$(API_CODE=200; API_NAME=Stranger/Manifold-Bot; FILE_FROM="$tmp/new.sh"; ( self_update_script ) >/dev/null 2>&1; cat "$MASTER_PATH")" "$(master old)"
 unset -f curl sleep; unset TMPDIR
 
+# --- who may read the bot's files (BW-3) and what goes into the web root (BW-7) -------------
+eval "$(extract secure_bot_files purge_dev_files new_vpnbot_backup backup_vpnbots restore_vpnbots vpnbot_instance_count random_secret)"
+chown() { :; }
+bot="$tmp/bot"
+mkdir -p "$bot"/{storage/cache,cronbot,api,tests/integration,.github,lang} "$bot"/vpnbot/{Default,update,5reseller/data}
+for f in config.php index.php error_log storage/log.txt cronbot/file.tar.gz cronbot/run.php api/hash.txt backup.sql \
+    vpnbot/Default/config.php vpnbot/update/index.php vpnbot/5reseller/config.php vpnbot/5reseller/data/1.json tests/run.php; do
+    echo x > "$bot/$f"
+done
+echo x > "$tmp/outside"; chmod 640 "$tmp/outside"; ln -s "$tmp/outside" "$bot/link"; ln -s "$tmp/outside" "$bot/storage/link"
+chmod -R 755 "$bot"
+purge_dev_files "$bot"
+check 'no tests in the web root' "$(ls -d "$bot"/tests "$bot"/.github 2>/dev/null | wc -l)" 0
+secure_bot_files "$bot"
+modes() { local f; for f in "$@"; do stat -c %a "$bot/$f"; done | cut -c2- | sort -u | tr '\n' ' '; }
+check 'secrets are the web server account'"'"'s only' "$(modes config.php error_log storage storage/cache storage/log.txt cronbot/file.tar.gz api/hash.txt backup.sql vpnbot/5reseller vpnbot/5reseller/config.php vpnbot/5reseller/data vpnbot/5reseller/data/1.json)" '00 '
+check 'its owner can use them' "$(stat -c %a "$bot/storage" "$bot/config.php" "$bot/vpnbot/5reseller/config.php" | tr '\n' ' ')" '700 600 600 '
+check 'the code stays readable' "$(modes index.php cronbot/run.php vpnbot/Default/config.php vpnbot/update/index.php) $(modes cronbot vpnbot vpnbot/Default)" '44  55 '
+check 'links are not followed' "$(stat -c %a "$tmp/outside")" 640
+check 'no chmod -R over the bot left' "$(grep -c 'chmod -R 755' install.sh)" 0
+
+VPNBOT_BACKUP_BASE="$tmp/vpnbots"
+mkdir -p /tmp/manifold-bot_vpnbot_backup/9planted && echo '<?php' > /tmp/manifold-bot_vpnbot_backup/9planted/index.php
+new_vpnbot_backup
+check 'reseller backup is private' "$(stat -c %a "$VPNBOT_BACKUP")" 700
+backup_vpnbots "$bot" >/dev/null
+rm -rf "$bot/vpnbot/5reseller"
+restore_vpnbots "$bot" >/dev/null
+check 'reseller bots come back, and only they' "$(ls "$bot/vpnbot" | tr '\n' ' ')" '5reseller Default update '
+rm -rf /tmp/manifold-bot_vpnbot_backup
+kept="$VPNBOT_BACKUP"; new_vpnbot_backup
+check 'a stopped update'"'"'s backup is taken up again' "$VPNBOT_BACKUP" "$kept"
+unset -f chown
+
+# --- generated passwords (BW-5) -----------------------------------------------------------
+pass=$(random_secret)
+check 'password length and letters' "${#pass} $(printf '%s' "$pass" | tr -d 'A-Za-z0-9' | wc -c)" '32 0'
+check 'passwords differ' "$([ "$pass" != "$(random_secret)" ] && echo yes)" yes
+check 'every generated password uses it' "$(grep -cE '^ *(randomdbpasstxt|randomdbpass|pma_pass)=\$\(random_secret\)' install.sh)" 3
+
 echo "$count checks, $fail failed"
 [ "$fail" -eq 0 ]

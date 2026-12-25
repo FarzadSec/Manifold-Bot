@@ -785,6 +785,7 @@ upgrade_php_if_needed() {
     if [ "$pma_installed" = 1 ] && ! _pkg_installed phpmyadmin; then
         run_step "Reinstalling phpMyAdmin" "DEBIAN_FRONTEND=noninteractive apt-get install -y phpmyadmin" \
             || show_step_error
+        [ -f "$APACHE_DIR/sites-available/$PMA_SITE.conf" ] && a2disconf -q phpmyadmin >/dev/null 2>&1
         run_step "Re-applying PHP ${V} as the active version" "$activate_cmd" \
             || { show_step_error; return 1; }
     fi
@@ -793,6 +794,16 @@ upgrade_php_if_needed() {
     return 0
 }
 
+# A random password or name part: letters and digits only, 32 unless a length is given.
+random_secret() {
+    local want="${1:-32}" out=""
+    while [ "${#out}" -lt "$want" ]; do
+        out+=$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9') || return 1
+    done
+    printf '%s' "${out:0:$want}"
+}
+export -f random_secret
+
 # Configure MySQL root login (all output captured by run_step's log).
 setup_mysql_root() {
     sudo mkdir -p /root/confmirza || return 1
@@ -800,7 +811,7 @@ setup_mysql_root() {
     touch /root/confmirza/dbrootmirza.txt || return 1
     sudo chmod 600 /root/confmirza/dbrootmirza.txt || return 1
     local randomdbpasstxt passs userrr RANDOM_NUMBER
-    randomdbpasstxt=$(openssl rand -base64 10 | tr -dc 'a-zA-Z0-9' | cut -c1-8)
+    randomdbpasstxt=$(random_secret) || return 1
     RANDOM_NUMBER=$(openssl rand -base64 12 | tr -dc 'a-zA-Z0-9' | cut -c1-12)
     echo "\$user = 'root';"               >> /root/confmirza/dbrootmirza.txt
     echo "\$pass = '${randomdbpasstxt}';" >> /root/confmirza/dbrootmirza.txt
@@ -1731,7 +1742,7 @@ function backup_bot() {
     local _dump_ssl="--ssl-mode=DISABLED"
     [ "$DB_SERVICE" = "mariadb" ] && _dump_ssl="--skip-ssl"
     run_step "Exporting database (${dbname})" \
-        "mysqldump -h '$dbhost' -u '$dbuser' -p'$dbpass' --no-tablespaces $_dump_ssl '$dbname' > '$backup_file'" \
+        "umask 077; mysqldump -h '$dbhost' -u '$dbuser' -p'$dbpass' --no-tablespaces $_dump_ssl '$dbname' > '$backup_file'" \
         || { show_step_error; echo -e "\n ${C_BAD}●${CR} ${C_BAD}Backup failed. See details above.${CR}"; echo ""; printf " ${C_PROMPT}❯${CR} Press Enter to return to the menu... "; read -r _; show_menu; return 1; }
 
     local file_size
@@ -1876,6 +1887,7 @@ function import_bot() {
 
     run_step "Updating database tables and webhook" "refresh_db_schema '$(dirname "$CONFIG_PATH")'" \
         || { show_step_error; _schema_ok=0; }
+    secure_bot_files "$(dirname "$CONFIG_PATH")"
     [ "$_apache_on" = 1 ] && systemctl start apache2
 
     echo ""
@@ -1973,6 +1985,8 @@ function show_help_screen() {
     _kv "--channel" "${C_DIM}beta | release | auto${CR}"
     _kv "--yes" "${C_DIM}Do not ask for confirmation (migrate)${CR}"
     _kv "-h, --help" "${C_DIM}Show CLI help and exit${CR}"
+
+    show_phpmyadmin_access
 
     _sec "Examples"
     printf " ${C_KEY}manifold-bot install --channel auto${CR}\n"
@@ -2187,6 +2201,130 @@ fetch_bot_username() {
 valid_db_ident() { [[ "$1" =~ ^[A-Za-z0-9_]{1,32}$ ]]; }
 valid_db_pass()  { [[ "$1" =~ ^[A-Za-z0-9_]{6,64}$ ]]; }
 
+# Who may read the bot's files. The code may be read by anyone on the server; what holds
+# tokens, passwords or customers' data (config.php, the reseller bots, storage, logs, dumps
+# and archives) only by the web server's account. Never a chmod -R over everything.
+secure_bot_files() {
+    local dir="$1" d
+    [ -n "$dir" ] && [ -d "$dir" ] || return 1
+    local private=( -path "$dir/config.php" -o -path "$dir/storage" -o -path "$dir/api/hash.txt"
+        -o -name error_log -o -name '*.log' -o -name '*.sql' -o -name '*.zip' -o -name '*.tar' -o -name '*.gz' )
+    for d in "$dir"/vpnbot/*/; do
+        d=${d%/}
+        case "${d##*/}" in Default|update|'*') continue ;; esac
+        private+=( -o -path "$d" )
+    done
+    chown -R www-data:www-data "$dir" || return 1
+    find "$dir" \( "${private[@]}" \) ! -type l -prune -exec chmod -R a-x,u=rwX,go= {} + || return 1
+    find "$dir" \( "${private[@]}" \) -prune -o ! -type l -exec chmod a-x,u=rwX,go=rX {} +
+}
+
+# Files of the repository that have no place on a server.
+purge_dev_files() {
+    [ -n "$1" ] && [ -d "$1" ] && rm -rf "$1/tests" "$1/.github"
+    return 0
+}
+
+# ── Apache sites ─────────────────────────────────────────────
+APACHE_DIR="/etc/apache2"
+PMA_CONF="/etc/phpmyadmin/apache.conf"
+# phpMyAdmin answers on this address only. It belongs to the server itself (all of 127.x
+# does) and nothing else uses it, so no port has to be opened or kept free.
+PMA_ADDRESS="127.0.0.2"
+PMA_SITE="manifold-bot-phpmyadmin"
+
+# Writes the bot's two sites. Port 80 answers the certificate check and sends everything
+# else to https; phpMyAdmin is on neither.
+write_bot_sites() {   # domain bot_dir
+    local domain="$1" dir="$2"
+    cat > "$APACHE_DIR/sites-available/${domain}.conf" <<EOF || return 1
+<VirtualHost *:80>
+    ServerName $domain
+    DocumentRoot $dir
+    <Directory $dir>
+        Options None
+        AllowOverride None
+        Require all denied
+    </Directory>
+    <Directory $dir/.well-known/acme-challenge>
+        Require all granted
+    </Directory>
+    RewriteEngine On
+    RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+    RewriteRule ^ https://$domain%{REQUEST_URI} [R=301,L]
+    ErrorLog \${APACHE_LOG_DIR}/${domain}-error.log
+    CustomLog \${APACHE_LOG_DIR}/${domain}-access.log combined
+</VirtualHost>
+EOF
+    cat > "$APACHE_DIR/sites-available/${domain}-ssl.conf" <<EOF || return 1
+<VirtualHost *:443>
+    ServerName $domain
+    DocumentRoot $dir
+    SSLEngine on
+    SSLCertificateFile /etc/letsencrypt/live/$domain/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/$domain/privkey.pem
+    <Directory $dir>
+        Options Indexes FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+    ErrorLog \${APACHE_LOG_DIR}/${domain}-error.log
+    CustomLog \${APACHE_LOG_DIR}/${domain}-access.log combined
+</VirtualHost>
+EOF
+}
+
+# Takes phpMyAdmin off the internet: its package enables it for every site and earlier
+# versions of this script included it in the bot's, here it gets a site of its own that only
+# the server itself can open. Returns 1 when phpMyAdmin is not installed.
+write_phpmyadmin_site() {   # bot_dir
+    local f
+    for f in "$APACHE_DIR"/sites-available/*.conf; do
+        [ -f "$f" ] && [ "${f##*/}" != "$PMA_SITE.conf" ] && grep -q "DocumentRoot $1\$" "$f" || continue
+        sed -i '/^[[:space:]]*Include[[:space:]].*phpmyadmin/d' "$f"
+    done
+    rm -f "$APACHE_DIR/conf-enabled/phpmyadmin.conf"
+    if [ ! -f "$PMA_CONF" ]; then
+        rm -f "$APACHE_DIR/sites-available/$PMA_SITE.conf" "$APACHE_DIR/sites-enabled/$PMA_SITE.conf"
+        return 1
+    fi
+    cat > "$APACHE_DIR/sites-available/$PMA_SITE.conf" <<EOF
+# Open it from your own computer: ssh -L 8080:$PMA_ADDRESS:80 root@SERVER
+# and then http://localhost:8080/phpmyadmin
+<VirtualHost $PMA_ADDRESS:80>
+    ServerName phpmyadmin.localhost
+    DocumentRoot /usr/share/phpmyadmin
+    Include $PMA_CONF
+    <Location />
+        Require local
+    </Location>
+    ErrorLog \${APACHE_LOG_DIR}/phpmyadmin-error.log
+    CustomLog \${APACHE_LOG_DIR}/phpmyadmin-access.log combined
+</VirtualHost>
+EOF
+}
+
+# Both, enabled. a2disconf also keeps later upgrades of the package from enabling it again.
+apply_bot_sites() {   # domain bot_dir
+    write_bot_sites "$1" "$2" || return 1
+    a2disconf -q phpmyadmin >/dev/null 2>&1
+    if write_phpmyadmin_site "$2"; then a2ensite -q "$PMA_SITE" >/dev/null 2>&1; fi
+    return 0
+}
+
+# How to open phpMyAdmin from here on.
+show_phpmyadmin_access() {
+    [ -f "$PMA_CONF" ] || return 0
+    local port
+    port=$(sshd -T 2>/dev/null | awk '/^port /{print $2; exit}')
+    [ "${port:-22}" = 22 ] && port="" || port=" -p $port"
+    _sec "phpMyAdmin"
+    printf " ${C_TXT}It is not open to the internet. On your own computer run:${CR}\n"
+    printf "   ${C_KEY}ssh%s -L 8080:%s:80 root@%s${CR}\n" "$port" "$PMA_ADDRESS" "$(get_server_ip)"
+    printf " ${C_TXT}keep it open, and open${CR} ${C_KEY}http://localhost:8080/phpmyadmin${CR}\n"
+    printf " ${C_DIM}User and password: \$usernamedb and \$passworddb in %s/config.php${CR}\n" "$BOT_DIR_DEFAULT"
+}
+
 purge_installer_dir() {
     local target="$1"
     [ -z "$target" ] && return 0
@@ -2207,8 +2345,23 @@ move_extracted_files() {
     find "$src" -mindepth 1 -maxdepth 1 -exec mv -f -t "$dest/" {} +
 }
 
-# vpnbot instance dirs (not Default/update). update_bot wipes BOT_DIR.
-VPNBOT_BACKUP="/tmp/manifold-bot_vpnbot_backup"
+# vpnbot instance dirs (not Default/update). update_bot wipes BOT_DIR, so they wait in a
+# private folder in /root (new_vpnbot_backup): nobody else can read them or add one.
+VPNBOT_BACKUP=""
+VPNBOT_BACKUP_BASE="/root/manifold-bot_vpnbots"
+
+# Sets VPNBOT_BACKUP. The folder of an update that stopped halfway is taken up again: it
+# may be all that is left of the reseller bots.
+new_vpnbot_backup() {
+    local d
+    VPNBOT_BACKUP=""
+    for d in "$VPNBOT_BACKUP_BASE".*; do
+        [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && VPNBOT_BACKUP="$d"
+    done
+    [ -n "$VPNBOT_BACKUP" ] || VPNBOT_BACKUP=$(mktemp -d "$VPNBOT_BACKUP_BASE.XXXXXXXX") || return 1
+    chmod 700 "$VPNBOT_BACKUP" || return 1
+    export VPNBOT_BACKUP
+}
 
 vpnbot_instance_count() {
     local dir="$1" n=0 d
@@ -2226,7 +2379,7 @@ backup_vpnbots() {
     local bot_dir="$1"
     local src="$bot_dir/vpnbot"
     local d name count=0
-    mkdir -p "$VPNBOT_BACKUP" || return 1
+    [ -n "$VPNBOT_BACKUP" ] && [ -d "$VPNBOT_BACKUP" ] || return 1
     [ -d "$src" ] || { echo "Backed up 0 vpnbot(s)"; return 0; }
     for d in "$src"/*; do
         [ -d "$d" ] || continue
@@ -2240,14 +2393,13 @@ backup_vpnbots() {
     return 0
 }
 export -f backup_vpnbots
-export VPNBOT_BACKUP
 
 restore_vpnbots() {
     local bot_dir="$1"
     local dest="$bot_dir/vpnbot"
     local update_dir="$bot_dir/vpnbot/update"
     local d name count=0
-    [ -d "$VPNBOT_BACKUP" ] || { echo "No vpnbot backup to restore"; return 0; }
+    [ -n "$VPNBOT_BACKUP" ] && [ -d "$VPNBOT_BACKUP" ] || { echo "No vpnbot backup to restore"; return 0; }
     mkdir -p "$dest" || return 1
     shopt -s nullglob
     for d in "$VPNBOT_BACKUP"/*; do
@@ -2564,7 +2716,7 @@ function install_bot() {
 
         echo 'phpmyadmin phpmyadmin/dbconfig-install boolean true' | sudo debconf-set-selections
         local pma_pass
-        pma_pass=$(openssl rand -base64 18 | tr -dc 'a-zA-Z0-9' | cut -c1-16)
+        pma_pass=$(random_secret)
         echo "phpmyadmin phpmyadmin/app-password-confirm password ${pma_pass}" | sudo debconf-set-selections
         echo "phpmyadmin phpmyadmin/mysql/admin-pass password ${pma_pass}" | sudo debconf-set-selections
         echo "phpmyadmin phpmyadmin/mysql/app-pass password ${pma_pass}" | sudo debconf-set-selections
@@ -2639,14 +2791,14 @@ function install_bot() {
             install_pause "Locating extracted files"
         fi
         purge_installer_dir "$EXTRACTED_DIR"
+        purge_dev_files "$EXTRACTED_DIR"
         move_extracted_files "$EXTRACTED_DIR" "$BOT_DIR" || {
             echo -e "\e[91mError: Failed to move extracted files.\033[0m"
             install_pause "Moving bot files"
         }
         purge_installer_dir "$BOT_DIR"
         rm -rf "$TEMP_DIR"
-        sudo chown -R www-data:www-data "$BOT_DIR"
-        sudo chmod -R 755 "$BOT_DIR"
+        secure_bot_files "$BOT_DIR"
         wait
         run_step "Installing PHP dependencies (composer)" "install_php_deps '$BOT_DIR'" \
             || { show_step_error; install_pause "Installing PHP dependencies"; }
@@ -2732,39 +2884,7 @@ function install_bot() {
 
     # ╭──────────────────────── PHASE: VHOST ───────────────────────╮
     if ! phase_done VHOST; then
-        VHOST_FILE="/etc/apache2/sites-available/${DOMAIN_NAME}.conf"
-        sudo tee "$VHOST_FILE" > /dev/null <<EOF
-<VirtualHost *:80>
-    ServerName $DOMAIN_NAME
-    DocumentRoot $BOT_DIR
-    <Directory $BOT_DIR>
-        Options Indexes FollowSymLinks
-        AllowOverride All
-        Require all granted
-    </Directory>
-    Include /etc/apache2/conf-available/phpmyadmin.conf
-    ErrorLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-error.log
-    CustomLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-access.log combined
-</VirtualHost>
-EOF
-        VHOST_SSL_FILE="/etc/apache2/sites-available/${DOMAIN_NAME}-ssl.conf"
-        sudo tee "$VHOST_SSL_FILE" > /dev/null <<EOF
-<VirtualHost *:443>
-    ServerName $DOMAIN_NAME
-    DocumentRoot $BOT_DIR
-    SSLEngine on
-    SSLCertificateFile /etc/letsencrypt/live/$DOMAIN_NAME/fullchain.pem
-    SSLCertificateKeyFile /etc/letsencrypt/live/$DOMAIN_NAME/privkey.pem
-    <Directory $BOT_DIR>
-        Options Indexes FollowSymLinks
-        AllowOverride All
-        Require all granted
-    </Directory>
-    Include /etc/apache2/conf-available/phpmyadmin.conf
-    ErrorLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-error.log
-    CustomLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-access.log combined
-</VirtualHost>
-EOF
+        apply_bot_sites "$DOMAIN_NAME" "$BOT_DIR" || install_pause "Writing Apache sites"
         run_step "Configuring Apache virtual hosts" \
             "a2ensite '${DOMAIN_NAME}.conf' && a2ensite '${DOMAIN_NAME}-ssl.conf' ; a2dissite 000-default.conf 2>/dev/null ; a2dissite 000-default-le-ssl.conf 2>/dev/null ; a2dissite default-ssl.conf 2>/dev/null ; rm -f /etc/apache2/sites-enabled/000-default.conf /etc/apache2/sites-enabled/000-default-le-ssl.conf /etc/apache2/sites-enabled/default-ssl.conf ; rm -f /etc/apache2/sites-available/000-default.conf /etc/apache2/sites-available/000-default-le-ssl.conf /etc/apache2/sites-available/default-ssl.conf ; a2enmod ssl ; a2enmod rewrite ; systemctl restart apache2" \
             || { show_step_error; install_pause "Configuring Apache virtual hosts"; }
@@ -2880,7 +3000,7 @@ EOF
         MYSQL_IDENT_SQL="IDENTIFIED WITH $MYSQL_AUTH_PLUGIN BY"
     fi
 
-    randomdbpass=$(openssl rand -base64 10 | tr -dc 'a-zA-Z0-9' | cut -c1-8)
+    randomdbpass=$(random_secret)
     randomdbdb=$(openssl rand -base64 10 | tr -dc 'a-zA-Z' | cut -c1-8)
     dbname="manifoldbot"
 
@@ -2949,6 +3069,8 @@ EOF
             }
         fi
         sleep 1
+        # Private before anything is in it.
+        sudo install -m 600 -o www-data -g www-data /dev/null "$BOT_DIR/config.php"
         cat <<EOF > "$BOT_DIR/config.php"
 <?php
 // This variable added for high load panels which their response time is long and bot can't communicate with online panel!
@@ -2967,8 +3089,6 @@ try { \$pdo = new PDO(\$dsn, \$usernamedb, \$passworddb, \$options); \$pdo->exec
 \$usernamebot = '${YOUR_BOTNAME}';
 ?>
 EOF
-        sudo chown www-data:www-data "$BOT_DIR/config.php" 2>/dev/null
-        sudo chmod 640 "$BOT_DIR/config.php" 2>/dev/null
         mark_phase CONFIG
     else
         echo -e " ${C_OK}●${CR} ${C_DIM}config.php already written - skipping.${CR}"
@@ -2990,6 +3110,7 @@ EOF
         sleep 5
         run_step "Initializing database tables" "cd '$BOT_DIR' && php${PHP_VER} table.php" \
             || { show_step_error; install_pause "Initializing database tables"; }
+        secure_bot_files "$BOT_DIR"
         mark_phase WEBHOOK
     fi
     # ╰─────────────────────────────────────────────────────────────╯
@@ -3006,11 +3127,11 @@ EOF
     [ -n "$YOUR_BOTNAME" ] && _kv "Bot" "https://t.me/${YOUR_BOTNAME#@}"
     _kv "Admin" "${YOUR_CHAT_ID}"
     _kv "Website" "https://${YOUR_DOMAIN}"
-    _kv "phpMyAdmin" "https://${YOUR_DOMAIN}/phpmyadmin"
     _sec "Saved on this server"
     _kv "Database" "${dbname} ${C_DIM}· user${CR} ${dbuser} ${C_DIM}· password in config.php${CR}"
     _kv "DB root" "/root/confmirza/dbrootmirza.txt"
     _kv "Config" "${BOT_DIR}/config.php"
+    show_phpmyadmin_access
     _sec "Next"
     printf " ${C_KEY}%-14s${CR} %s\n" "manifold-bot" "open the menu any time"
     printf " ${C_KEY}%-14s${CR} %s\n" "manifold-bot backup" "send a database backup to Telegram"
@@ -3081,7 +3202,7 @@ function update_bot() {
     CONFIG_PATH="$BOT_DIR/config.php"
     TEMP_CONFIG="/root/manifold-bot_config_backup.php"
     if [ -f "$CONFIG_PATH" ]; then
-        cp "$CONFIG_PATH" "$TEMP_CONFIG" || {
+        install -m 600 "$CONFIG_PATH" "$TEMP_CONFIG" || {
             echo -e "\e[91mConfig file backup failed!\033[0m"
             exit 1
         }
@@ -3094,7 +3215,7 @@ function update_bot() {
     QR_BACKGROUND_BACKUP="/root/manifold-bot_custom_qr.jpg"
     rm -f "$QR_BACKGROUND_BACKUP"
     [ -f "$BOT_DIR/custom.jpg" ] && cp "$BOT_DIR/custom.jpg" "$QR_BACKGROUND_BACKUP"
-    run_step "Backing up vpnbots" "backup_vpnbots '$BOT_DIR'" \
+    new_vpnbot_backup && run_step "Backing up vpnbots" "backup_vpnbots '$BOT_DIR'" \
         || { show_step_error
              echo -e "\e[91mError: Failed to backup vpnbots.\033[0m"
              rm -rf "$TEMP_DIR"; sleep 2; show_menu; return 1; }
@@ -3111,6 +3232,7 @@ function update_bot() {
     }
     sudo mkdir -p "$BOT_DIR"
     purge_installer_dir "$EXTRACTED_DIR"
+    purge_dev_files "$EXTRACTED_DIR"
     purge_installer_dir "$BOT_DIR"
     move_extracted_files "$EXTRACTED_DIR" "$BOT_DIR" || {
         echo -e "\e[91mFile transfer failed!\033[0m"
@@ -3119,6 +3241,7 @@ function update_bot() {
     }
     purge_installer_dir "$BOT_DIR"
     if [ -f "$TEMP_CONFIG" ]; then
+        chown www-data:www-data "$TEMP_CONFIG" 2>/dev/null
         sudo mv "$TEMP_CONFIG" "$CONFIG_PATH" || {
             echo -e "\e[91mConfig file restore failed!\033[0m"
             echo -e "\e[93mvpnbot backup: ${VPNBOT_BACKUP}\033[0m"
@@ -3126,6 +3249,7 @@ function update_bot() {
         }
     fi
     if [ -f "$CONFIG_PATH" ] && grep -q 'PDO::MYSQL_ATTR_INIT_COMMAND' "$CONFIG_PATH"; then
+        sudo install -m 600 /dev/null "$CONFIG_PATH.new"
         sed -E '/^[[:space:]]*PDO::MYSQL_ATTR_INIT_COMMAND => "[^"]*",[[:space:]]*$/d; s/ PDO::MYSQL_ATTR_INIT_COMMAND => "[^"]*",//; s/(\$pdo = new PDO\(\$dsn, \$usernamedb, \$passworddb, \$options\);)/\1 $pdo->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");/' \
             "$CONFIG_PATH" > "$CONFIG_PATH.new" && php -l "$CONFIG_PATH.new" >/dev/null 2>&1 \
             && sudo mv "$CONFIG_PATH.new" "$CONFIG_PATH" || sudo rm -f "$CONFIG_PATH.new"
@@ -3159,47 +3283,14 @@ function update_bot() {
     else
         echo -e "\n\e[91mWarning: install.sh not found in update files.\033[0m"
     fi
-    sudo chown -R www-data:www-data "$BOT_DIR"
-    sudo chmod -R 755 "$BOT_DIR"
+    secure_bot_files "$BOT_DIR" || echo -e "\e[91mWarning: the permissions of $BOT_DIR could not be set.\033[0m"
     DOMAIN_NAME=""
     if [ -f "$CONFIG_PATH" ]; then
         DOMAIN_NAME=$(grep "^\$domainhosts" "$CONFIG_PATH" | cut -d"'" -f2 | cut -d'/' -f1)
     fi
     if [ -n "$DOMAIN_NAME" ]; then
         echo -e "\e[33mUpdating Apache VirtualHost configuration for domain: $DOMAIN_NAME\033[0m"
-        VHOST_FILE="/etc/apache2/sites-available/${DOMAIN_NAME}.conf"
-        sudo tee "$VHOST_FILE" > /dev/null <<EOF
-<VirtualHost *:80>
-    ServerName $DOMAIN_NAME
-    DocumentRoot $BOT_DIR
-    <Directory $BOT_DIR>
-        Options Indexes FollowSymLinks
-        AllowOverride All
-        Require all granted
-    </Directory>
-    Include /etc/apache2/conf-available/phpmyadmin.conf
-    ErrorLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-error.log
-    CustomLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-access.log combined
-</VirtualHost>
-EOF
-        VHOST_SSL_FILE="/etc/apache2/sites-available/${DOMAIN_NAME}-ssl.conf"
-        sudo tee "$VHOST_SSL_FILE" > /dev/null <<EOF
-<VirtualHost *:443>
-    ServerName $DOMAIN_NAME
-    DocumentRoot $BOT_DIR
-    SSLEngine on
-    SSLCertificateFile /etc/letsencrypt/live/$DOMAIN_NAME/fullchain.pem
-    SSLCertificateKeyFile /etc/letsencrypt/live/$DOMAIN_NAME/privkey.pem
-    <Directory $BOT_DIR>
-        Options Indexes FollowSymLinks
-        AllowOverride All
-        Require all granted
-    </Directory>
-    Include /etc/apache2/conf-available/phpmyadmin.conf
-    ErrorLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-error.log
-    CustomLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-access.log combined
-</VirtualHost>
-EOF
+        apply_bot_sites "$DOMAIN_NAME" "$BOT_DIR" || echo -e "\e[91mWarning: the Apache sites could not be written.\033[0m"
         if ! sudo apache2ctl -S 2>/dev/null | grep -q "$DOMAIN_NAME"; then
             sudo a2ensite "${DOMAIN_NAME}.conf" 2>/dev/null || true
             sudo a2ensite "${DOMAIN_NAME}-ssl.conf" 2>/dev/null || true
@@ -3237,6 +3328,7 @@ EOF
     fi
     rm -rf "$TEMP_DIR"
     echo -e "\n\e[92m${PRODUCT_NAME} updated successfully.\033[0m"
+    show_phpmyadmin_access
     if [ -f "/root/install.sh" ]; then
         sudo chmod +x /root/install.sh
         sudo ln -sf /root/install.sh /usr/local/bin/${CLI_NAME}

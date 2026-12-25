@@ -1,6 +1,7 @@
 <?php
 // What the web server gives away: table.php asks for the bot token, the schema files answer
-// nobody, and backups are made outside the web root.
+// nobody, backups are made outside the web root, and a new reseller bot's config.php is
+// readable by the bot's own account only.
 require __DIR__ . '/harness.php';
 
 mb_setup();
@@ -34,10 +35,22 @@ mb_check('the command line needs no token', in_array('setWebhook', array_column(
 [$code, $body, $calls] = web('/db/bootstrap.php');
 mb_check('the schema is not run over the web', $code === 403 && $body === '' && $calls === [], (string) $code);
 
+// --- a new reseller bot ---------------------------------------------------------------------
+@mkdir(mb_run() . '/lang/override', 0777, true);
+file_put_contents(mb_run() . '/lang/override/fa.php', '<?php return ["Admin" => ["agentbot" => ["activatedUrlAlt" => "http://127.0.0.1:' . MB_PORT_TG . '/bot%s/sendMessage?chat_id=%s"]]];');
+mb_text(MB_ADMIN, '/start');
+mb_text(9301, '/start');
+mb_q("UPDATE user SET step = 'getadminidbot', Processing_value = ? WHERE id = ?", [json_encode(['id_user' => 9301, 'token' => '777:RESELLER', 'username' => 'res_bot']), MB_ADMIN]);
+mb_text(MB_ADMIN, '9301');
+$config = mb_run() . '/vpnbot/9301res_bot/config.php';
+clearstatcache();
+mb_check('its config.php holds the token', str_contains((string) @file_get_contents($config), '777:RESELLER'));
+mb_check('and is private', is_file($config) && (fileperms($config) & 0777) === 0600, is_file($config) ? decoct(fileperms($config)) : 'missing');
+@unlink(mb_run() . '/lang/override/fa.php');
+
 // --- backups ------------------------------------------------------------------------------------
-mb_q('INSERT INTO botsaz (id_user, bot_token, admin_ids, username, time, setting, hide_panel, webhook_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', ['9301', '777:RESELLER', '[]', 'res_bot', '0', '{}', '{}', 's']);
-@mkdir(mb_run() . '/vpnbot/9301res_bot/data', 0777, true);
-file_put_contents(mb_run() . '/vpnbot/9301res_bot/data/1.json', '{}');
+@mkdir(dirname($config) . '/data', 0777, true);
+file_put_contents(dirname($config) . '/data/1.json', '{}');
 $cron = mb_run() . '/cronbot';
 // Folders where the web root's copies would go: a backup made there would fail.
 foreach (['file.zip', 'file.tar', 'backup_' . date('Y-m-d') . '.sql'] as $name) {

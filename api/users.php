@@ -638,6 +638,8 @@ function usr_active_bot_agent(array $data, string $method): void
         sendJsonResponse(false, "unable to create bot files", [], 500);
     }
     $new_code = str_replace('BotTokenNew', $data['token'], $contentconfig);
+    // Manifold Bot: it holds the bot's token, so only the web server's account reads it.
+    @chmod($dirsource . "/config.php", 0600);
     file_put_contents($dirsource . "/config.php", $new_code);
     $agent_secret = bin2hex(random_bytes(24));
     setAgentWebhook($data['token'], $data['chat_id'], $botUsername, $agent_secret);
