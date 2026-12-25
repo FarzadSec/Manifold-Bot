@@ -14,6 +14,7 @@ require_once __DIR__ . '/src/PersonalCode.php';
 require_once __DIR__ . '/src/Referral.php';
 require_once __DIR__ . '/src/Outage.php';
 require_once __DIR__ . '/src/Sales.php';
+require_once __DIR__ . '/src/SubAddress.php';
 require_once __DIR__ . '/src/Insights.php';
 require_once __DIR__ . '/src/Gateways.php';
 require_once __DIR__ . '/src/Iranpay1.php';

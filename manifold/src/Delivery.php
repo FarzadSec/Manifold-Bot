@@ -434,7 +434,7 @@ class ManifoldDelivery
         }
         if (($panel['subvip'] ?? '') === 'onsubvip' && !empty($invoice['id_invoice'])) {
             // The bot serves the first account's subscription at its own address.
-            $accounts[0]['sub_url'] = "https://$domainhosts/sub/" . $invoice['id_invoice'];
+            $accounts[0]['sub_url'] = ManifoldSubAddress::url($invoice, $domainhosts);
         }
         // An OpenVPN profile that asks for its login: the password comes from the panel.
         if (!empty($profile['deliver']['openvpn'])) {

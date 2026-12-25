@@ -36,4 +36,5 @@ return [
     'manifold_adlink_user',
     'manifold_gateway',
     'manifold_gateway_payment',
+    'manifold_sub_guess',
 ];

@@ -9,6 +9,7 @@ require_once __DIR__ . '/../manifold/src/Templates.php';
 require_once __DIR__ . '/../manifold/src/Delivery.php';
 require_once __DIR__ . '/../manifold/src/WebhookGuard.php';
 require_once __DIR__ . '/../manifold/src/Iranpay1.php';
+require_once __DIR__ . '/../manifold/src/SubAddress.php';
 // The Happ button needs the growth centre's settings; it has no say in these checks.
 if (!class_exists('ManifoldSales')) {
     final class ManifoldSales
@@ -215,6 +216,11 @@ check('none stored: another order has it', ManifoldIranpay1::authority(['id_orde
 check('answer without details fits', ManifoldIranpay1::mismatch(['status' => 100], 'ab12', '5000'), '');
 check('answer in rials or tomans fits', [ManifoldIranpay1::mismatch(['hash_id' => 'ab12', 'amount' => '50,000'], 'ab12', '5000'), ManifoldIranpay1::mismatch(['data' => ['Amount' => 5000]], 'ab12', '5000')], ['', '']);
 check('answer for another order or amount', [ManifoldIranpay1::mismatch(['Hash_id' => 'cd34'], 'ab12', '5000') !== '', ManifoldIranpay1::mismatch(['amount' => 40000], 'ab12', '5000') !== ''], [true, true]);
+
+// --- subscription addresses: what counts as one address -------------------------------------
+check('address: IPv4', ManifoldSubAddress::network('203.0.113.9'), '203.0.113.9');
+check('address: IPv4 in IPv6', ManifoldSubAddress::network('::ffff:203.0.113.9'), '203.0.113.9');
+check('address: IPv6 by its /64', ManifoldSubAddress::network('2001:db8:1:2:aaaa::1'), '2001:db8:1:2::/64');
 
 echo $failures === 0 ? "ok: $count checks\n" : "$failures of $count checks failed\n";
 exit($failures === 0 ? 0 : 1);

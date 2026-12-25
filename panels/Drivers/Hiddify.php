@@ -1,5 +1,6 @@
 <?php
 
+// Manifold Bot: the bot's own subscription address has a random token (manifold/src/SubAddress.php).
 class HiddifyPanelDriver extends BasePanelDriver
 {
     public function create(array $vars)
@@ -51,7 +52,7 @@ class HiddifyPanelDriver extends BasePanelDriver
             $Output['subscription_url'] = "{$Get_Data_Panel['linksubx']}/{$data_Output['uuid']}/";
             $Output['configs'] = [];
             if ($invoice != false) {
-                $Output['subscription_url'] = "https://$domainhosts/sub/" . $invoice['id_invoice'];
+                $Output['subscription_url'] = ManifoldSubAddress::url($invoice, $domainhosts);
             }
         }
         return $Output;
@@ -104,7 +105,7 @@ class HiddifyPanelDriver extends BasePanelDriver
                 $status = "active";
             }
             if ($invoice != false) {
-                $linksuburl = "https://$domainhosts/sub/" . $invoice['id_invoice'];
+                $linksuburl = ManifoldSubAddress::url($invoice, $domainhosts);
             }
             $Output = array(
                 'status' => $status,
