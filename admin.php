@@ -806,6 +806,10 @@ if ($datain == "paygwback") {
         sendmessage($from_id, $textbotlang['Admin']['managepanel']['invalidDomain'], $backadmin, 'HTML');
         return;
     }
+    // Manifold Bot: a certificate that is not public is confirmed first (manifold/src/Tls.php).
+    if (mf_tls_ask($text, $from_id, 'add_link_panel')) {
+        return;
+    }
     savedata("save", "url_panel", $text);
     $paneltype = json_decode($user['Processing_value'], true)['type'];
     if ($paneltype == "hiddify") {
@@ -2773,6 +2777,10 @@ elseif ($datain == "systemsms") {
         sendmessage($from_id, $textbotlang['Admin']['managepanel']['invalidDomain'], $backadmin, 'HTML');
         return;
     }
+    // Manifold Bot: a certificate that is not public is confirmed first (manifold/src/Tls.php).
+    if (mf_tls_ask($text, $from_id, 'GeturlNew')) {
+        return;
+    }
     $typepanel = select("marzban_panel", "*", "name_panel", $user['Processing_value'], "select");
     outtypepanel($typepanel['type'], $textbotlang['Admin']['managepanel']['changedUrlPanel']);
     update("marzban_panel", "url_panel", $text, "name_panel", $user['Processing_value']);
@@ -2792,6 +2800,10 @@ elseif ($datain == "systemsms") {
 } elseif ($user['step'] == "GeturlNewx") {
     if (!filter_var($text, FILTER_VALIDATE_URL)) {
         sendmessage($from_id, $textbotlang['Admin']['managepanel']['invalidDomain'], $backadmin, 'HTML');
+        return;
+    }
+    // Manifold Bot: a certificate that is not public is confirmed first (manifold/src/Tls.php).
+    if (mf_tls_ask($text, $from_id, 'GeturlNewx')) {
         return;
     }
     $typepanel = select("marzban_panel", "*", "name_panel", $user['Processing_value'], "select");
@@ -8054,6 +8066,8 @@ if (isset($update["inline_query"])) {
     }
     $contentconfig = file_get_contents($dirsource . "/config.php");
     $new_code = str_replace('BotTokenNew', $userdate['token'], $contentconfig);
+    // Manifold Bot: it holds the bot's token, so only the web server's account reads it.
+    @chmod($dirsource . "/config.php", 0600);
     file_put_contents($dirsource . "/config.php", $new_code);
     $agent_secret = bin2hex(random_bytes(24));
     setAgentWebhook($userdate['token'], $userdate['id_user'], $userdate['username'], $agent_secret);

@@ -15,7 +15,7 @@ function login_mikrotik($url,$username,$password){
       CURLOPT_CUSTOMREQUEST => 'GET',
 ));
 
-$response = curl_exec($curl);
+$response = ManifoldTls::exec($curl, $url.'/rest/system/resource', []);
 if($response === false)return array("error" => 404);
 $response = json_decode($response,true);
 return $response;
@@ -46,7 +46,7 @@ function addUser_mikrotik($name_panel,$username,$password,$group){
       CURLOPT_POSTFIELDS => json_encode($data,true)
 ));
 
-$response = curl_exec($curl);
+$response = ManifoldTls::exec($curl, $panel['url_panel'].'/rest/user-manager/user/add', ['Content-Type: application/json']);
 if($response === false)return array("error" => 404);
 set_profile_mikrotik($name_panel,$username,$group);
 $response = json_decode($response,true);
@@ -76,7 +76,7 @@ function set_profile_mikrotik($name_panel,$username,$prof_name){
       CURLOPT_POSTFIELDS => json_encode($data,true)
 ));
 
-$response = curl_exec($curl);
+$response = ManifoldTls::exec($curl, $panel['url_panel'].'/rest/user-manager/user-profile/add', ['Content-Type: application/json']);
 if($response === false)return array("error" => 404);
 $response = json_decode($response,true);
 return $response;
@@ -99,7 +99,7 @@ function GetUsermikrotik($name_panel,$username){
     )
 ));
 
-$response = curl_exec($curl);
+$response = ManifoldTls::exec($curl, $panel['url_panel'].'/rest/user-manager/user?name='.$username, ['Content-Type: application/json']);
 if($response === false)return array("error" => 404);
 $response = json_decode($response,true);
 return $response;
@@ -127,7 +127,7 @@ function GetUsermikrotik_volume($name_panel,$id){
     )
 ));
 
-$response = curl_exec($curl);
+$response = ManifoldTls::exec($curl, $panel['url_panel'].'/rest/user-manager/user/monitor', ['Content-Type: application/json']);
 if($response === false)return array("error" => 404);
 $response = json_decode($response,true)[0];
 return $response;
@@ -154,7 +154,7 @@ function deleteUser_mikrotik($name_panel,$username){
     )
 ));
 
-$response = curl_exec($curl);
+$response = ManifoldTls::exec($curl, $panel['url_panel'].'/rest/user-manager/user/remove', ['Content-Type: application/json']);
 if($response === false)return array("error" => 404);
 $response = json_decode($response,true);
 return $response;

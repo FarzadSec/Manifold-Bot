@@ -7,6 +7,7 @@
 // errors, HTTP errors and success:false into one shape so callers check one thing.
 
 require_once __DIR__ . '/../../config.php';
+require_once __DIR__ . '/../../manifold/src/Tls.php';
 
 class ManifoldApi
 {
@@ -27,7 +28,7 @@ class ManifoldApi
     }
 
     /**
-     * @return array{ok: bool, status: int, obj: mixed, msg: string, raw: string}
+     * @return array{ok: bool, status: int, obj: mixed, msg: string, raw: string, refused?: bool} refused: by the certificate check
      */
     public function call(string $method, string $path, $body = null, array $query = []): array
     {
@@ -44,17 +45,14 @@ class ManifoldApi
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_TIMEOUT_MS, $this->timeoutMs);
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT_MS, min(8000, $this->timeoutMs));
-        // Panels are often reached by IP or a self-signed certificate, as with the
-        // other panel types this bot drives.
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+        $proxy = [];
         if ($this->proxy !== '') {
-            curl_setopt($ch, CURLOPT_PROXY, $this->proxy);
             // The panel's proxy is used even when the environment lists hosts to reach directly.
-            curl_setopt($ch, CURLOPT_NOPROXY, '');
+            $proxy = [CURLOPT_PROXY => $this->proxy, CURLOPT_NOPROXY => ''];
             if (stripos($this->proxy, 'socks5') === 0) {
-                curl_setopt($ch, CURLOPT_PROXYTYPE, stripos($this->proxy, 'socks5h') === 0 ? CURLPROXY_SOCKS5_HOSTNAME : CURLPROXY_SOCKS5);
+                $proxy[CURLOPT_PROXYTYPE] = stripos($this->proxy, 'socks5h') === 0 ? CURLPROXY_SOCKS5_HOSTNAME : CURLPROXY_SOCKS5;
             }
+            curl_setopt_array($ch, $proxy);
         }
         if ($body !== null) {
             $headers[] = 'Content-Type: application/json';
@@ -64,9 +62,12 @@ class ManifoldApi
             curl_setopt($ch, CURLOPT_POSTFIELDS, '{}');
         }
         curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-        $raw = curl_exec($ch);
+        $raw = ManifoldTls::exec($ch, $url, $headers, ['proxy' => $proxy]);
         $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         if ($raw === false) {
+            if (ManifoldTls::refusal() !== '') {
+                return ['ok' => false, 'status' => 0, 'obj' => null, 'msg' => ManifoldTls::refusal(), 'raw' => '', 'refused' => true];
+            }
             $error = curl_error($ch);
             return ['ok' => false, 'status' => 0, 'obj' => null, 'msg' => $error !== '' ? $error : 'request failed', 'raw' => ''];
         }

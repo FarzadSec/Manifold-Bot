@@ -15,7 +15,12 @@ if ($token === '' || !preg_match('/^[a-f0-9]{4,64}$/i', $token)) {
     exit;
 }
 try {
-    $nameloc = select("invoice", "*", "id_invoice", $token, "select");
+    // Manifold Bot: by the service's random token; by the invoice id for older services only.
+    $found = ManifoldSubAddress::find($token, (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+    if ($found['limited']) {
+        http_response_code(429);
+    }
+    $nameloc = $found['invoice'];
     if (!is_array($nameloc) || !in_array($nameloc['Status'], ['active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold'], true)) {
         echo "ERROR!";
         exit;

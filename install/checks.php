@@ -775,6 +775,10 @@ function mirza_install_write_config(array $values): array
     }
 
     $temporary = $path . '.tmp';
+    // Manifold Bot: where PHP runs as the account that owns the folder, nobody else reads it.
+    if (function_exists('posix_geteuid') && @fileowner(dirname($path)) === posix_geteuid() && @touch($temporary)) {
+        @chmod($temporary, 0600);
+    }
     if (@file_put_contents($temporary, $contents, LOCK_EX) === false) {
         return ['ok' => false, 'error' => 'نوشتن فایل موقت config.php ناموفق بود.'];
     }

@@ -1,5 +1,6 @@
 <?php
 
+// Manifold Bot: the bot's own subscription address has a random token (manifold/src/SubAddress.php).
 class MarzneshinPanelDriver extends BasePanelDriver
 {
     public function create(array $vars)
@@ -45,7 +46,7 @@ class MarzneshinPanelDriver extends BasePanelDriver
             $links_user = explode("\n", trim($data_Output['links']));
             $date = new DateTime($data_Output['expire']);
             if ($invoice != false) {
-                $data_Output['subscription_url'] = "https://$domainhosts/sub/" . $invoice['id_invoice'];
+                $data_Output['subscription_url'] = ManifoldSubAddress::url($invoice, $domainhosts);
             }
             $data_Output['expire'] = $date->getTimestamp();
             $Output['status'] = 'successful';
@@ -115,7 +116,7 @@ class MarzneshinPanelDriver extends BasePanelDriver
                     $expiretime = 0;
                 }
                 if ($invoice != false) {
-                    $UsernameData['subscription_url'] = "https://$domainhosts/sub/" . $invoice['id_invoice'];
+                    $UsernameData['subscription_url'] = ManifoldSubAddress::url($invoice, $domainhosts);
                 }
                 $Output = array(
                     'status' => $UsernameData['status'],

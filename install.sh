@@ -13,11 +13,14 @@ if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
         || { echo -e "\033[31m[ERROR]\033[0m Neither curl nor wget is available and apt install failed. Install curl manually and re-run."; exit 1; }
 fi
 
-INSTALL_LOG="/tmp/manifold-bot_install.log"
+INSTALL_LOG="/var/log/manifold-bot_install.log"
 
 # ── Product / repository ─────────────────────────────────────
 PRODUCT_NAME="Manifold Bot"
 GIT_REPO="FarzadSec/Manifold-Bot"
+# GitHub's own number for that repository. It stays when the repository or its owner is
+# renamed, while the old name can then be taken by somebody else.
+GIT_REPO_ID="1461960930"
 GIT_BRANCH="main"
 CLI_NAME="manifold-bot"
 # The repository may be private: a GitHub token (fine-grained, "Contents: read" on this
@@ -44,11 +47,44 @@ gh_curl() {
     fi
 }
 export -f gh_curl
+# Does GIT_REPO still name the project's own repository?
+# 0 = yes, 1 = no: renamed, deleted, or private without a token, 2 = GitHub could not be asked.
+repo_is_ours() {
+    local t="${1-$(gh_token)}" answer code name
+    answer=$(curl -sSL --max-time 8 ${t:+-H "Authorization: Bearer $t"} -w '\n%{http_code}' \
+        "https://api.github.com/repositories/${GIT_REPO_ID}" 2>/dev/null) || return 2
+    code=${answer##*$'\n'}
+    case "$code" in
+        200) ;;
+        404|410|451) return 1 ;;
+        # A token that has run out says nothing about the repository: ask again without it.
+        401) [ -n "$t" ] || return 2; repo_is_ours ""; return $? ;;
+        *) return 2 ;;
+    esac
+    name=$(printf '%s' "$answer" | grep -o '"full_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')
+    [ -n "$name" ] || return 2
+    [ "${name,,}" = "${GIT_REPO,,}" ]
+}
+export -f repo_is_ours
+# Before anything is fetched by name: 1 = stop. A GitHub that cannot be asked is a warning.
+check_repo() {
+    repo_is_ours
+    case $? in
+        0) return 0 ;;
+        1) echo "GitHub no longer knows ${GIT_REPO} as this project's repository (renamed, deleted, or private without a token). Nothing was downloaded." >&2
+           echo "Get the current install command from the project's page; for a private repository save a token with: ${CLI_NAME} token <TOKEN>" >&2
+           return 1 ;;
+        *) echo "Warning: GitHub's API could not be asked whether ${GIT_REPO} is still this project's repository; going on." >&2
+           return 0 ;;
+    esac
+}
+export -f check_repo
 # The source archive of a branch or tag.
 gh_zip_url() { echo "https://api.github.com/repos/${GIT_REPO}/zipball/$1"; }
 # fetch_zip URL FILE: downloads an archive, retrying a dropped connection. When the API
 # refuses (anonymous rate limit), a public repository is fetched from github.com instead.
 fetch_zip() {
+    check_repo || return 1
     gh_curl --retry 3 --retry-delay 2 --max-time 600 -o "$2" "$1" && return 0
     local ref="${1##*/zipball/}"
     [ "$ref" = "$1" ] && return 1
@@ -56,7 +92,7 @@ fetch_zip() {
         || curl -fsSL --retry 3 --max-time 600 -o "$2" "https://github.com/${GIT_REPO}/archive/refs/tags/${ref}.zip"
 }
 export -f fetch_zip
-export GIT_REPO GH_TOKEN_FILE
+export GIT_REPO GIT_REPO_ID GH_TOKEN_FILE CLI_NAME
 
 export DEBIAN_FRONTEND=noninteractive
 export NEEDRESTART_MODE=a
@@ -347,13 +383,30 @@ _link_mirza() {
     chmod +x "$link" 2>/dev/null
 }
 
+# Downloads the current install.sh to FILE; 1 when the download fails or what came is not a
+# whole script of this project (an error page, half a file).
+fetch_own_script() {
+    local file="$1"
+    gh_curl --max-time 15 -H "Accept: application/vnd.github.raw" -o "$file" \
+        "https://api.github.com/repos/${GIT_REPO}/contents/install.sh?ref=${GIT_BRANCH}" 2>/dev/null \
+        || curl -fsSL --max-time 15 -o "$file" \
+            "https://raw.githubusercontent.com/${GIT_REPO}/${GIT_BRANCH}/install.sh" 2>/dev/null \
+        || return 1
+    # Normalize line endings so a CRLF download can never break bash
+    sed -i 's/\r$//' "$file" || return 1
+    [ -s "$file" ] \
+        && head -n1 "$file" | grep -q '^#!/bin/bash' \
+        && grep -q "^GIT_REPO=" "$file" \
+        && grep -q '^process_arguments ' "$file" \
+        && bash -n "$file" 2>/dev/null
+}
+
 # Self-update: every run, fetch the latest script from GitHub, validate it,
 # install it to /root/install.sh, link it into /usr/local/bin, and re-exec.
+MASTER_PATH="/root/install.sh"
+BIN_LINK="/usr/local/bin/${CLI_NAME}"
 function self_update_script() {
-    local MASTER_PATH="/root/install.sh"
-    local BIN_LINK="/usr/local/bin/${CLI_NAME}"
-    local URL="https://api.github.com/repos/${GIT_REPO}/contents/install.sh?ref=${GIT_BRANCH}"
-    local TEMP_FILE="/tmp/manifold-bot_update.sh"
+    local TEMP_PATH TEMP_FILE
     # A server that ran Mirza's script keeps its old habit: `mirza` opens this script too.
     [ -L /usr/local/bin/mirza ] && ln -sf "$MASTER_PATH" /usr/local/bin/mirza 2>/dev/null
 
@@ -361,25 +414,12 @@ function self_update_script() {
     ensure_dns >/dev/null 2>&1
 
     echo -e "\e[33mChecking for the latest script version...\033[0m"
-    rm -f "$TEMP_FILE"
-    gh_curl --max-time 15 -H "Accept: application/vnd.github.raw" -o "$TEMP_FILE" "$URL" 2>/dev/null \
-        || curl -fsSL --max-time 15 -o "$TEMP_FILE" "https://raw.githubusercontent.com/${GIT_REPO}/${GIT_BRANCH}/install.sh" 2>/dev/null
-
-    # Normalize line endings so a CRLF download can never break bash
-    [ -f "$TEMP_FILE" ] && sed -i 's/\r$//' "$TEMP_FILE"
-
-    # Validate the download is a complete, valid bash script (not a 404/HTML/partial)
-    local valid=0
-    if [ -s "$TEMP_FILE" ] \
-       && head -n1 "$TEMP_FILE" | grep -q '^#!/bin/bash' \
-       && grep -q 'process_arguments' "$TEMP_FILE" \
-       && bash -n "$TEMP_FILE" 2>/dev/null; then
-        valid=1
-    fi
-
-    if [ "$valid" -ne 1 ]; then
-        echo -e "\e[91mWarning: could not fetch a valid update (offline / bad download). Using current version.\033[0m"
-        rm -f "$TEMP_FILE"
+    # A folder only root can read or write: nobody else can put a script in its place.
+    TEMP_PATH=$(mktemp -d) || TEMP_PATH=""
+    TEMP_FILE="$TEMP_PATH/install.sh"
+    if [ -z "$TEMP_PATH" ] || ! check_repo || ! fetch_own_script "$TEMP_FILE"; then
+        echo -e "\e[91mWarning: could not fetch a valid update. Using current version.\033[0m"
+        [ -n "$TEMP_PATH" ] && rm -rf "$TEMP_PATH"
         if [ ! -f "$MASTER_PATH" ]; then
             echo -e "\e[91mCritical: cannot install the script for the first time without internet.\033[0m"
             exit 1
@@ -403,7 +443,7 @@ function self_update_script() {
             echo -e "\e[32mNew version found - updating...\033[0m"
         fi
         install -m 0755 "$TEMP_FILE" "$MASTER_PATH" 2>/dev/null || { mv "$TEMP_FILE" "$MASTER_PATH"; chmod +x "$MASTER_PATH"; }
-        rm -f "$TEMP_FILE"
+        rm -rf "$TEMP_PATH"
         _link_mirza "$MASTER_PATH" "$BIN_LINK"
         echo -e "\e[32mUpdated. Restarting with the latest version...\033[0m"
         sleep 1
@@ -411,7 +451,7 @@ function self_update_script() {
     fi
 
     # Already up to date - just make sure it is linked under /usr/local/bin
-    rm -f "$TEMP_FILE"
+    rm -rf "$TEMP_PATH"
     _link_mirza "$MASTER_PATH" "$BIN_LINK"
     echo -e "\e[32mScript is up to date.\033[0m"
 }
@@ -430,17 +470,18 @@ detect_bot_dir() {
 }
 BOT_DIR_DEFAULT="$(detect_bot_dir)"
 CONFIG_FILE_DEFAULT="$BOT_DIR_DEFAULT/config.php"
-LATEST_CACHE="/tmp/.manifold-bot_latest_version"
-IP_CACHE="/tmp/.manifold-bot_server_ip"
 
 # ── Resumable-install state engine ───────────────────────────
 # Survives reboots / network drops. Lets a failed install resume
 # from the last completed phase instead of starting from scratch.
 STATE_DIR="/root/confmirza"
 STATE_FILE="$STATE_DIR/.mirza_install_state"
+# Read back by root, so kept where only root can write.
+LATEST_CACHE="$STATE_DIR/.latest_version"
+IP_CACHE="$STATE_DIR/.server_ip"
 
 state_init() {
-    mkdir -p "$STATE_DIR" 2>/dev/null
+    mkdir -p -m 700 "$STATE_DIR" 2>/dev/null
     if [ ! -f "$STATE_FILE" ]; then
         : > "$STATE_FILE"
         chmod 600 "$STATE_FILE" 2>/dev/null
@@ -744,6 +785,7 @@ upgrade_php_if_needed() {
     if [ "$pma_installed" = 1 ] && ! _pkg_installed phpmyadmin; then
         run_step "Reinstalling phpMyAdmin" "DEBIAN_FRONTEND=noninteractive apt-get install -y phpmyadmin" \
             || show_step_error
+        [ -f "$APACHE_DIR/sites-available/$PMA_SITE.conf" ] && a2disconf -q phpmyadmin >/dev/null 2>&1
         run_step "Re-applying PHP ${V} as the active version" "$activate_cmd" \
             || { show_step_error; return 1; }
     fi
@@ -752,6 +794,16 @@ upgrade_php_if_needed() {
     return 0
 }
 
+# A random password or name part: letters and digits only, 32 unless a length is given.
+random_secret() {
+    local want="${1:-32}" out=""
+    while [ "${#out}" -lt "$want" ]; do
+        out+=$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9') || return 1
+    done
+    printf '%s' "${out:0:$want}"
+}
+export -f random_secret
+
 # Configure MySQL root login (all output captured by run_step's log).
 setup_mysql_root() {
     sudo mkdir -p /root/confmirza || return 1
@@ -759,7 +811,7 @@ setup_mysql_root() {
     touch /root/confmirza/dbrootmirza.txt || return 1
     sudo chmod 600 /root/confmirza/dbrootmirza.txt || return 1
     local randomdbpasstxt passs userrr RANDOM_NUMBER
-    randomdbpasstxt=$(openssl rand -base64 10 | tr -dc 'a-zA-Z0-9' | cut -c1-8)
+    randomdbpasstxt=$(random_secret) || return 1
     RANDOM_NUMBER=$(openssl rand -base64 12 | tr -dc 'a-zA-Z0-9' | cut -c1-12)
     echo "\$user = 'root';"               >> /root/confmirza/dbrootmirza.txt
     echo "\$pass = '${randomdbpasstxt}';" >> /root/confmirza/dbrootmirza.txt
@@ -977,31 +1029,199 @@ ensure_cron() {
 }
 export -f _crontab_present _cron_unit_name _cron_daemon_active ensure_cron
 
-# Refuse to install on a server that already has conflicting software.
-# Only runs on a brand-new install (never on resume / Mirza's own partial state).
-precheck_fresh_server() {
-    local found=()
-    _pkg_installed apache2 && found+=("apache2 (web server)")
-    { _pkg_installed nginx || _pkg_installed nginx-core || _pkg_installed nginx-full; } && found+=("nginx (web server)")
-    { _pkg_installed mysql-server || _pkg_installed_glob 'mysql-server-[0-9]*'; } && found+=("mysql-server")
-    { _pkg_installed mariadb-server || _pkg_installed_glob 'mariadb-server-[0-9]*'; } && found+=("mariadb-server")
-    _pkg_installed phpmyadmin && found+=("phpMyAdmin")
-    # Known VPN panels
-    { [ -d /opt/marzban ] || [ -d /var/lib/marzban ]; } && found+=("Marzban panel")
-    { [ -d /opt/hiddify-manager ] || [ -d /opt/hiddify-config ]; } && found+=("Hiddify panel")
+# Manifold Bot: name of the process listening on a TCP port; empty when the port is free.
+_port_owner() {
+    ss -ltnpH "sport = :$1" 2>/dev/null | grep -o 'users:(("[^"]*"' | head -1 | cut -d'"' -f2
+}
 
-    if [ ${#found[@]} -gt 0 ]; then
+# Manifold Bot: true when nginx's configuration listens on port 80 or 443.
+_nginx_web_listen() {
+    local conf
+    conf=$(nginx -T 2>/dev/null) \
+        || conf=$(cat /etc/nginx/nginx.conf /etc/nginx/conf.d/*.conf /etc/nginx/sites-enabled/* 2>/dev/null)
+    printf '%s\n' "$conf" | sed 's/#.*//' \
+        | grep -Eq '^[[:space:]]*listen[[:space:]]+([^;[:space:]]*:)?(80|443)([[:space:];]|$)'
+}
+
+# Manifold Bot: enabled Apache sites other than the stock ones the installer replaces.
+_apache_own_sites() {
+    local f n out=""
+    for f in /etc/apache2/sites-enabled/*; do
+        [ -e "$f" ] || continue
+        n=$(basename "$f")
+        case "$n" in 000-default.conf|default-ssl.conf|000-default-le-ssl.conf) ;; *) out="$out $n" ;; esac
+    done
+    echo "${out# }"
+}
+
+_nginx_installed() {
+    _pkg_installed nginx || _pkg_installed nginx-core || _pkg_installed nginx-full \
+        || _pkg_installed nginx-light || _pkg_installed nginx-extras
+}
+
+# Refuse to install where the bot would not work or would break something already there.
+# Only runs on a brand-new install (never on resume / Mirza's own partial state).
+# Manifold Bot: other software is fine as long as ports 80/443 and the MySQL server are
+# left to the bot. Nothing is removed or stopped here: each blocker comes with the change
+# the admin can make, and software that stays is listed as left untouched.
+precheck_fresh_server() {
+    local block=() note=() p owner sites
+
+    for p in 80 443; do
+        owner=$(_port_owner "$p")
+        [ -z "$owner" ] && continue
+        # Stock Apache with no sites of its own is taken over by the installer.
+        [ "$owner" = "apache2" ] && [ -z "$(_apache_own_sites)" ] && continue
+        block+=("Port $p is in use by ${owner}|The bot's web server (Apache) needs ports 80 and 443. Move ${owner} to other ports, or install the bot on another server.")
+    done
+
+    if _pkg_installed apache2; then
+        sites=$(_apache_own_sites)
+        [ -n "$sites" ] && block+=("Apache already serves sites: ${sites}|The installer reconfigures Apache and its PHP module, which would change those sites. Install the bot on another server.")
+    fi
+
+    if _nginx_installed && [ "$(_port_owner 80)" != "nginx" ] && [ "$(_port_owner 443)" != "nginx" ]; then
+        if ! _nginx_web_listen; then
+            note+=("nginx does not use ports 80/443: left as it is.")
+        elif systemctl is-enabled --quiet nginx 2>/dev/null; then
+            block+=("nginx is stopped, but starts at boot on port 80/443|After a reboot it would take the ports from Apache. Run 'systemctl disable nginx' (its sites and settings stay), or move its 'listen 80' / 'listen 443' lines to other ports. Then run the installer again.")
+        else
+            note+=("nginx is installed and disabled: left as it is. Its settings listen on port 80/443, so do not start it while the bot runs.")
+        fi
+    fi
+
+    { _pkg_installed mysql-server || _pkg_installed_glob 'mysql-server-[0-9]*'; } \
+        && block+=("A MySQL server is already installed|The installer sets up its own MySQL and its root access, which could affect the databases already there. Install the bot on another server.")
+    { _pkg_installed mariadb-server || _pkg_installed_glob 'mariadb-server-[0-9]*'; } \
+        && block+=("A MariaDB server is already installed|The installer sets up its own database server and its root access, which could affect the databases already there. Install the bot on another server.")
+    _pkg_installed phpmyadmin \
+        && block+=("phpMyAdmin is already installed|It belongs to an existing web and database setup that the installer would change. Install the bot on another server.")
+    # Known VPN panels that manage the web ports and firewall themselves
+    { [ -d /opt/marzban ] || [ -d /var/lib/marzban ]; } \
+        && block+=("Marzban panel found|It manages its own web ports and database. Install the bot on another server.")
+    { [ -d /opt/hiddify-manager ] || [ -d /opt/hiddify-config ]; } \
+        && block+=("Hiddify panel found|It manages ports 80/443 and the firewall itself. Install the bot on another server.")
+
+    if [ ${#block[@]} -gt 0 ]; then
         clear
         banner
-        _sec "Server is not clean"
-        printf " ${C_BAD}●${CR} ${C_BAD}This installer needs a fresh server with no other software installed.${CR}\n"
-        printf " ${C_DIM}Detected conflicting components:${CR}\n"
+        _sec "Cannot install on this server yet"
+        printf " ${C_BAD}●${CR} ${C_BAD}Installing now would break the bot or something already on this server:${CR}\n"
         local f
-        for f in "${found[@]}"; do printf "      ${C_WARN}-${CR} ${C_TXT}%s${CR}\n" "$f"; done
+        for f in "${block[@]}"; do
+            printf "\n   ${C_WARN}-${CR} ${C_TXT}%s${CR}\n" "${f%%|*}"
+            printf "     ${C_DIM}%s${CR}\n" "${f#*|}"
+        done
         echo ""
-        printf " ${C_TXT}Use a clean Ubuntu 22.04/24.04/26.04 or Debian 12/13 server (no web server, database, or panel)${CR}\n"
-        printf " ${C_TXT}or reinstall the OS, then run the installer again.${CR}\n"
+        printf " ${C_DIM}Nothing on this server was changed.${CR}\n"
         return 1
+    fi
+
+    # Software that stays as it is (listed so the admin knows it was seen).
+    { [ -d /etc/x-ui ] || [ -d /usr/local/x-ui ]; } && note+=("3x-ui / x-ui panel: left untouched.")
+    { [ -d /root/WGDashboard ] || [ -d /opt/WGDashboard ]; } && note+=("WGDashboard: left untouched.")
+    _pkg_installed_glob 'postgresql-[0-9]*' && note+=("PostgreSQL: left untouched (the bot uses its own MySQL on port 3306).")
+    if [ -n "$(_port80_cert_list)" ]; then
+        note+=("Certificates that renew on port 80 ($(_port80_cert_list)): Apache will pause for a few seconds during each renewal so they keep renewing.")
+    fi
+    if [ ${#note[@]} -gt 0 ]; then
+        clear
+        banner
+        _sec "Other software on this server"
+        local n
+        for n in "${note[@]}"; do printf "   ${C_OK}●${CR} ${C_TXT}%s${CR}\n" "$n"; done
+        echo ""
+        if [ -t 0 ] && [ "${ARG_YES:-0}" != 1 ]; then
+            printf " ${C_PROMPT}❯${CR} Continue the installation? ${C_DIM}[Y/n]${CR}: "
+            local _go; read -r _go
+            [[ "$_go" =~ ^[Nn]$ ]] && return 1
+        fi
+    fi
+    return 0
+}
+
+# Manifold Bot: once the bot is installed Apache holds port 80, so certificates on this
+# server that renew in standalone mode on port 80 (3x-ui and other panels through acme.sh,
+# the bot's own and other certbot certificates) would stop renewing. Each one gets hooks
+# that stop Apache for the few seconds of a renewal and start it again. Hooks that are
+# already set are left alone and reported. Results: CERT_PROTECTED, CERT_MANUAL.
+APACHE_STOP_HOOK='systemctl stop apache2 2>/dev/null || true'
+APACHE_START_HOOK='systemctl start apache2 2>/dev/null || true'
+ACME_HOMES="${ACME_HOMES:-/root/.acme.sh}"
+LE_RENEWAL_DIR="${LE_RENEWAL_DIR:-/etc/letsencrypt/renewal}"
+
+_acme_conf_value() {   # file key -> value (acme.sh may store hooks base64-encoded)
+    local v
+    v=$(grep "^$2=" "$1" 2>/dev/null | head -1 | cut -d= -f2- | sed "s/^'//; s/'\$//")
+    case "$v" in
+        __ACME_BASE64__START_*__ACME_BASE64__END_)
+            v=${v#__ACME_BASE64__START_}; v=${v%__ACME_BASE64__END_}
+            v=$(printf '%s' "$v" | base64 -d 2>/dev/null) ;;
+    esac
+    printf '%s' "$v"
+}
+
+# Walks the certificates; with "apply" it adds the hooks, otherwise it only lists
+# the ones that renew on port 80.
+_walk_port80_certs() {
+    local mode="$1" home d name conf port pre post
+    CERT_PROTECTED=(); CERT_MANUAL=(); CERT_PORT80=()
+    for home in $ACME_HOMES; do
+        [ -d "$home" ] || continue
+        for d in "$home"/*/; do
+            d=${d%/}; name=$(basename "$d"); name=${name%_ecc}
+            conf="$d/$name.conf"
+            [ -f "$conf" ] && grep -q '^Le_Domain=' "$conf" || continue
+            grep -q "^Le_Webroot='no'" "$conf" || continue
+            port=$(_acme_conf_value "$conf" Le_HTTPPort)
+            [ -n "$port" ] && [ "$port" != 80 ] && continue
+            CERT_PORT80+=("$name")
+            pre=$(_acme_conf_value "$conf" Le_PreHook); post=$(_acme_conf_value "$conf" Le_PostHook)
+            if [ -n "$pre$post" ]; then
+                case "$pre" in *apache2*) ;; *) CERT_MANUAL+=("$name (acme.sh)") ;; esac
+                continue
+            fi
+            [ "$mode" = apply ] || continue
+            sed -i '/^Le_PreHook=/d; /^Le_PostHook=/d' "$conf"
+            printf "Le_PreHook='%s'\nLe_PostHook='%s'\n" "$APACHE_STOP_HOOK" "$APACHE_START_HOOK" >> "$conf"
+            CERT_PROTECTED+=("$name")
+        done
+    done
+    for conf in "$LE_RENEWAL_DIR"/*.conf; do
+        [ -f "$conf" ] || continue
+        name=$(basename "$conf" .conf)
+        grep -Eq '^authenticator[[:space:]]*=[[:space:]]*standalone' "$conf" || continue
+        port=$(sed -n 's/^http01_port[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$conf" | head -1)
+        [ -n "$port" ] && [ "$port" != 80 ] && continue
+        CERT_PORT80+=("$name")
+        if grep -Eq '^(pre|post)_hook[[:space:]]*=' "$conf"; then
+            grep -Eq '^pre_hook[[:space:]]*=.*apache2' "$conf" || CERT_MANUAL+=("$name (certbot)")
+            continue
+        fi
+        [ "$mode" = apply ] || continue
+        awk -v pre="$APACHE_STOP_HOOK" -v post="$APACHE_START_HOOK" \
+            '{ print } /^\[renewalparams\]/ { print "pre_hook = " pre; print "post_hook = " post }' \
+            "$conf" > "$conf.manifold-tmp" && cat "$conf.manifold-tmp" > "$conf"
+        rm -f "$conf.manifold-tmp"
+        CERT_PROTECTED+=("$name")
+    done
+}
+
+_join() { local out="" x; for x in "$@"; do out="${out:+$out, }$x"; done; printf '%s' "$out"; }
+
+_port80_cert_list() {
+    _walk_port80_certs list
+    _join "${CERT_PORT80[@]}"
+}
+
+# Adds the hooks and prints what was done.
+protect_cert_renewals() {
+    _walk_port80_certs apply
+    if [ ${#CERT_PROTECTED[@]} -gt 0 ]; then
+        _kv "Certificates" "$(_dot ok) ${C_OK}keep renewing alongside Apache:${CR} ${C_DIM}$(_join "${CERT_PROTECTED[@]}")${CR}"
+    fi
+    if [ ${#CERT_MANUAL[@]} -gt 0 ]; then
+        _kv "Certificates" "$(_dot warn) ${C_WARN}have their own renewal hooks, check they free port 80:${CR} ${C_DIM}$(_join "${CERT_MANUAL[@]}")${CR}"
     fi
     return 0
 }
@@ -1016,15 +1236,50 @@ repair_mysql() {
     if dpkg-query -W -f='${Package} ${Status}\n' 'mysql-server-[0-9]*' 'mariadb-server-[0-9]*' 2>/dev/null | grep -q 'install ok installed'; then
         return 0
     fi
-    # 2) Hard reset: purge MySQL/MariaDB and wipe its (empty) data dir, then reinstall fresh
+    # 2) Hard reset: purge MySQL/MariaDB, then reinstall fresh.
+    # Manifold Bot: never on data. A data dir that holds any database besides MySQL's own
+    # stops the repair, and the data dir and settings are moved aside, not deleted.
+    local d user_dbs="" ts
+    if [ -d /var/lib/mysql ]; then
+        for d in /var/lib/mysql/*/; do
+            [ -d "$d" ] || continue
+            d=$(basename "$d")
+            case "$d" in
+                mysql|performance_schema|sys|'#innodb_redo'|'#innodb_temp'|'#mysql50#'*|lost+found) ;;
+                *) user_dbs="$user_dbs $d" ;;
+            esac
+        done
+    fi
+    if [ -n "$user_dbs" ]; then
+        echo "MySQL holds databases (${user_dbs# }); the automatic reset was stopped so they stay intact." >&2
+        echo "Fix the database server by hand, or install the bot on another server." >&2
+        return 1
+    fi
     apt-get purge -y 'mysql-server*' 'mysql-client*' 'mysql-community*' 'mariadb-server*' mysql-common >/dev/null 2>&1
-    apt-get autoremove -y >/dev/null 2>&1
-    rm -rf /var/lib/mysql /var/log/mysql /etc/mysql
+    ts=$(date +%Y%m%d%H%M%S)
+    [ -d /var/lib/mysql ] && mv /var/lib/mysql "/var/lib/mysql.before-reset-$ts"
+    [ -d /etc/mysql ] && mv /etc/mysql "/etc/mysql.before-reset-$ts"
+    rm -rf /var/log/mysql
     dpkg --configure -a >/dev/null 2>&1
     apt-get update --allow-releaseinfo-change >/dev/null 2>&1
     return 0
 }
 export -f repair_mysql
+
+# Manifold Bot: create missing tables, run migrations and set the webhook again with the
+# secret the database holds. Runs table.php locally as the web server's user, so a failure
+# stops the step and shows, instead of an HTTP call whose result nobody saw.
+refresh_db_schema() {
+    local dir="$1"
+    [ -f "$dir/table.php" ] || { echo "table.php not found in $dir" >&2; return 1; }
+    cd "$dir" || return 1
+    if id www-data >/dev/null 2>&1; then
+        runuser -u www-data -- php table.php
+    else
+        php table.php
+    fi
+}
+export -f refresh_db_schema
 
 
 install_pause() {
@@ -1105,6 +1360,7 @@ get_latest_version() {
         fi
     fi
     if [ -n "$v" ]; then
+        mkdir -p -m 700 "$STATE_DIR" 2>/dev/null
         echo "$v" > "$LATEST_CACHE"
         echo "$v"
     fi
@@ -1214,6 +1470,7 @@ get_server_ip() {
     [ -z "$ip" ] && ip=$(curl -fsSL --max-time 4 https://api.ipify.org 2>/dev/null)
     [ -z "$ip" ] && ip=$(hostname -I 2>/dev/null | awk '{print $1}')
     [ -z "$ip" ] && ip="n/a"
+    mkdir -p -m 700 "$STATE_DIR" 2>/dev/null
     echo "$ip" > "$IP_CACHE"
     echo "$ip"
 }
@@ -1321,6 +1578,8 @@ function show_logo() {
     elif [ "$hook_bad" = 1 ]; then st_hook="${C_BAD}▲${CR} ${hook_state}"
     else st_hook="${C_OK}●${CR} set ${C_DIM}· ${pending} pending${CR}"; fi
     if [ "$installed" = 0 ] || [ "$hook_bad" = 1 ]; then st_err="${C_DIM}-${CR}"
+    # Manifold Bot: a 403 is the bot refusing updates; the reason is in its error_log.
+    elif [[ "$err" == *403* ]]; then st_err="${C_BAD}▲${CR} refused, see error_log"
     elif [ -n "$err" ]; then st_err="${C_BAD}▲${CR} ${err:0:26}"
     else st_err="${C_OK}●${CR} none"; fi
     if [ -z "$ssl_days" ]; then st_ssl="${C_DIM}-${CR}"
@@ -1483,7 +1742,7 @@ function backup_bot() {
     local _dump_ssl="--ssl-mode=DISABLED"
     [ "$DB_SERVICE" = "mariadb" ] && _dump_ssl="--skip-ssl"
     run_step "Exporting database (${dbname})" \
-        "mysqldump -h '$dbhost' -u '$dbuser' -p'$dbpass' --no-tablespaces $_dump_ssl '$dbname' > '$backup_file'" \
+        "umask 077; mysqldump -h '$dbhost' -u '$dbuser' -p'$dbpass' --no-tablespaces $_dump_ssl '$dbname' > '$backup_file'" \
         || { show_step_error; echo -e "\n ${C_BAD}●${CR} ${C_BAD}Backup failed. See details above.${CR}"; echo ""; printf " ${C_PROMPT}❯${CR} Press Enter to return to the menu... "; read -r _; show_menu; return 1; }
 
     local file_size
@@ -1613,19 +1872,34 @@ function import_bot() {
     fi
     echo ""
 
-    run_step "Importing database (${dbname})" \
-        "mysql -h '$dbhost' -u '$dbuser' -p'$dbpass' '$dbname' < '$sql_file'" \
-        || { show_step_error; echo -e "\n ${C_BAD}●${CR} ${C_BAD}Import failed. See details above.${CR}"; echo ""; printf " ${C_PROMPT}❯${CR} Press Enter to return to the menu... "; read -r _; show_menu; return 1; }
+    # Manifold Bot: Apache pauses while the database is replaced and brought up to date.
+    # Telegram keeps the updates and retries them, instead of the bot answering from a
+    # half-loaded database.
+    local _apache_on=0 _schema_ok=1
+    systemctl is-active --quiet apache2 && _apache_on=1
+    [ "$_apache_on" = 1 ] && systemctl stop apache2
 
-    local DOMAIN_NAME=""
-    if [ -f "$CONFIG_PATH" ]; then
-        DOMAIN_NAME=$(grep '^\$domainhosts' "$CONFIG_PATH" | cut -d"'" -f2 | cut -d'/' -f1)
+    if ! run_step "Importing database (${dbname})" \
+        "mysql -h '$dbhost' -u '$dbuser' -p'$dbpass' '$dbname' < '$sql_file'"; then
+        [ "$_apache_on" = 1 ] && systemctl start apache2
+        show_step_error; echo -e "\n ${C_BAD}●${CR} ${C_BAD}Import failed. See details above.${CR}"; echo ""; printf " ${C_PROMPT}❯${CR} Press Enter to return to the menu... "; read -r _; show_menu; return 1
     fi
-    if [ -n "$DOMAIN_NAME" ]; then
-        run_step "Updating database tables" "curl -s 'https://${DOMAIN_NAME}/table.php' > /dev/null" || true
-    fi
+
+    run_step "Updating database tables and webhook" "refresh_db_schema '$(dirname "$CONFIG_PATH")'" \
+        || { show_step_error; _schema_ok=0; }
+    secure_bot_files "$(dirname "$CONFIG_PATH")"
+    [ "$_apache_on" = 1 ] && systemctl start apache2
 
     echo ""
+    if [ "$_schema_ok" != 1 ]; then
+        printf " ${C_BAD}●${CR} ${C_BAD}The database was imported, but its tables could not be brought up to date (see above).${CR}\n"
+        printf " ${C_DIM}The bot will not answer until this step succeeds. Run option 2 (Update) after fixing the error.${CR}\n"
+        echo ""
+        printf " ${C_PROMPT}❯${CR} Press Enter to return to the menu... "
+        read -r _
+        show_menu
+        return 1
+    fi
     printf " ${C_OK}✔${CR} ${C_OK}Database imported successfully from:${CR} ${C_KEY}${sql_file}${CR}\n"
     echo ""
     printf " ${C_PROMPT}❯${CR} Press Enter to return to the menu... "
@@ -1711,6 +1985,8 @@ function show_help_screen() {
     _kv "--channel" "${C_DIM}beta | release | auto${CR}"
     _kv "--yes" "${C_DIM}Do not ask for confirmation (migrate)${CR}"
     _kv "-h, --help" "${C_DIM}Show CLI help and exit${CR}"
+
+    show_phpmyadmin_access
 
     _sec "Examples"
     printf " ${C_KEY}manifold-bot install --channel auto${CR}\n"
@@ -1925,6 +2201,130 @@ fetch_bot_username() {
 valid_db_ident() { [[ "$1" =~ ^[A-Za-z0-9_]{1,32}$ ]]; }
 valid_db_pass()  { [[ "$1" =~ ^[A-Za-z0-9_]{6,64}$ ]]; }
 
+# Who may read the bot's files. The code may be read by anyone on the server; what holds
+# tokens, passwords or customers' data (config.php, the reseller bots, storage, logs, dumps
+# and archives) only by the web server's account. Never a chmod -R over everything.
+secure_bot_files() {
+    local dir="$1" d
+    [ -n "$dir" ] && [ -d "$dir" ] || return 1
+    local private=( -path "$dir/config.php" -o -path "$dir/storage" -o -path "$dir/api/hash.txt"
+        -o -name error_log -o -name '*.log' -o -name '*.sql' -o -name '*.zip' -o -name '*.tar' -o -name '*.gz' )
+    for d in "$dir"/vpnbot/*/; do
+        d=${d%/}
+        case "${d##*/}" in Default|update|'*') continue ;; esac
+        private+=( -o -path "$d" )
+    done
+    chown -R www-data:www-data "$dir" || return 1
+    find "$dir" \( "${private[@]}" \) ! -type l -prune -exec chmod -R a-x,u=rwX,go= {} + || return 1
+    find "$dir" \( "${private[@]}" \) -prune -o ! -type l -exec chmod a-x,u=rwX,go=rX {} +
+}
+
+# Files of the repository that have no place on a server.
+purge_dev_files() {
+    [ -n "$1" ] && [ -d "$1" ] && rm -rf "$1/tests" "$1/.github"
+    return 0
+}
+
+# ── Apache sites ─────────────────────────────────────────────
+APACHE_DIR="/etc/apache2"
+PMA_CONF="/etc/phpmyadmin/apache.conf"
+# phpMyAdmin answers on this address only. It belongs to the server itself (all of 127.x
+# does) and nothing else uses it, so no port has to be opened or kept free.
+PMA_ADDRESS="127.0.0.2"
+PMA_SITE="manifold-bot-phpmyadmin"
+
+# Writes the bot's two sites. Port 80 answers the certificate check and sends everything
+# else to https; phpMyAdmin is on neither.
+write_bot_sites() {   # domain bot_dir
+    local domain="$1" dir="$2"
+    cat > "$APACHE_DIR/sites-available/${domain}.conf" <<EOF || return 1
+<VirtualHost *:80>
+    ServerName $domain
+    DocumentRoot $dir
+    <Directory $dir>
+        Options None
+        AllowOverride None
+        Require all denied
+    </Directory>
+    <Directory $dir/.well-known/acme-challenge>
+        Require all granted
+    </Directory>
+    RewriteEngine On
+    RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+    RewriteRule ^ https://$domain%{REQUEST_URI} [R=301,L]
+    ErrorLog \${APACHE_LOG_DIR}/${domain}-error.log
+    CustomLog \${APACHE_LOG_DIR}/${domain}-access.log combined
+</VirtualHost>
+EOF
+    cat > "$APACHE_DIR/sites-available/${domain}-ssl.conf" <<EOF || return 1
+<VirtualHost *:443>
+    ServerName $domain
+    DocumentRoot $dir
+    SSLEngine on
+    SSLCertificateFile /etc/letsencrypt/live/$domain/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/$domain/privkey.pem
+    <Directory $dir>
+        Options Indexes FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+    ErrorLog \${APACHE_LOG_DIR}/${domain}-error.log
+    CustomLog \${APACHE_LOG_DIR}/${domain}-access.log combined
+</VirtualHost>
+EOF
+}
+
+# Takes phpMyAdmin off the internet: its package enables it for every site and earlier
+# versions of this script included it in the bot's, here it gets a site of its own that only
+# the server itself can open. Returns 1 when phpMyAdmin is not installed.
+write_phpmyadmin_site() {   # bot_dir
+    local f
+    for f in "$APACHE_DIR"/sites-available/*.conf; do
+        [ -f "$f" ] && [ "${f##*/}" != "$PMA_SITE.conf" ] && grep -q "DocumentRoot $1\$" "$f" || continue
+        sed -i '/^[[:space:]]*Include[[:space:]].*phpmyadmin/d' "$f"
+    done
+    rm -f "$APACHE_DIR/conf-enabled/phpmyadmin.conf"
+    if [ ! -f "$PMA_CONF" ]; then
+        rm -f "$APACHE_DIR/sites-available/$PMA_SITE.conf" "$APACHE_DIR/sites-enabled/$PMA_SITE.conf"
+        return 1
+    fi
+    cat > "$APACHE_DIR/sites-available/$PMA_SITE.conf" <<EOF
+# Open it from your own computer: ssh -L 8080:$PMA_ADDRESS:80 root@SERVER
+# and then http://localhost:8080/phpmyadmin
+<VirtualHost $PMA_ADDRESS:80>
+    ServerName phpmyadmin.localhost
+    DocumentRoot /usr/share/phpmyadmin
+    Include $PMA_CONF
+    <Location />
+        Require local
+    </Location>
+    ErrorLog \${APACHE_LOG_DIR}/phpmyadmin-error.log
+    CustomLog \${APACHE_LOG_DIR}/phpmyadmin-access.log combined
+</VirtualHost>
+EOF
+}
+
+# Both, enabled. a2disconf also keeps later upgrades of the package from enabling it again.
+apply_bot_sites() {   # domain bot_dir
+    write_bot_sites "$1" "$2" || return 1
+    a2disconf -q phpmyadmin >/dev/null 2>&1
+    if write_phpmyadmin_site "$2"; then a2ensite -q "$PMA_SITE" >/dev/null 2>&1; fi
+    return 0
+}
+
+# How to open phpMyAdmin from here on.
+show_phpmyadmin_access() {
+    [ -f "$PMA_CONF" ] || return 0
+    local port
+    port=$(sshd -T 2>/dev/null | awk '/^port /{print $2; exit}')
+    [ "${port:-22}" = 22 ] && port="" || port=" -p $port"
+    _sec "phpMyAdmin"
+    printf " ${C_TXT}It is not open to the internet. On your own computer run:${CR}\n"
+    printf "   ${C_KEY}ssh%s -L 8080:%s:80 root@%s${CR}\n" "$port" "$PMA_ADDRESS" "$(get_server_ip)"
+    printf " ${C_TXT}keep it open, and open${CR} ${C_KEY}http://localhost:8080/phpmyadmin${CR}\n"
+    printf " ${C_DIM}User and password: \$usernamedb and \$passworddb in %s/config.php${CR}\n" "$BOT_DIR_DEFAULT"
+}
+
 purge_installer_dir() {
     local target="$1"
     [ -z "$target" ] && return 0
@@ -1945,8 +2345,23 @@ move_extracted_files() {
     find "$src" -mindepth 1 -maxdepth 1 -exec mv -f -t "$dest/" {} +
 }
 
-# vpnbot instance dirs (not Default/update). update_bot wipes BOT_DIR.
-VPNBOT_BACKUP="/tmp/manifold-bot_vpnbot_backup"
+# vpnbot instance dirs (not Default/update). update_bot wipes BOT_DIR, so they wait in a
+# private folder in /root (new_vpnbot_backup): nobody else can read them or add one.
+VPNBOT_BACKUP=""
+VPNBOT_BACKUP_BASE="/root/manifold-bot_vpnbots"
+
+# Sets VPNBOT_BACKUP. The folder of an update that stopped halfway is taken up again: it
+# may be all that is left of the reseller bots.
+new_vpnbot_backup() {
+    local d
+    VPNBOT_BACKUP=""
+    for d in "$VPNBOT_BACKUP_BASE".*; do
+        [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && VPNBOT_BACKUP="$d"
+    done
+    [ -n "$VPNBOT_BACKUP" ] || VPNBOT_BACKUP=$(mktemp -d "$VPNBOT_BACKUP_BASE.XXXXXXXX") || return 1
+    chmod 700 "$VPNBOT_BACKUP" || return 1
+    export VPNBOT_BACKUP
+}
 
 vpnbot_instance_count() {
     local dir="$1" n=0 d
@@ -1964,7 +2379,7 @@ backup_vpnbots() {
     local bot_dir="$1"
     local src="$bot_dir/vpnbot"
     local d name count=0
-    mkdir -p "$VPNBOT_BACKUP" || return 1
+    [ -n "$VPNBOT_BACKUP" ] && [ -d "$VPNBOT_BACKUP" ] || return 1
     [ -d "$src" ] || { echo "Backed up 0 vpnbot(s)"; return 0; }
     for d in "$src"/*; do
         [ -d "$d" ] || continue
@@ -1978,14 +2393,13 @@ backup_vpnbots() {
     return 0
 }
 export -f backup_vpnbots
-export VPNBOT_BACKUP
 
 restore_vpnbots() {
     local bot_dir="$1"
     local dest="$bot_dir/vpnbot"
     local update_dir="$bot_dir/vpnbot/update"
     local d name count=0
-    [ -d "$VPNBOT_BACKUP" ] || { echo "No vpnbot backup to restore"; return 0; }
+    [ -n "$VPNBOT_BACKUP" ] && [ -d "$VPNBOT_BACKUP" ] || { echo "No vpnbot backup to restore"; return 0; }
     mkdir -p "$dest" || return 1
     shopt -s nullglob
     for d in "$VPNBOT_BACKUP"/*; do
@@ -2118,11 +2532,12 @@ preflight() {
         _kv "Network" "$(_dot bad) ${C_BAD}offline (cannot reach GitHub/Telegram)${CR}"; ok=0
     fi
 
+    # Manifold Bot: name what holds the ports; nothing here frees them.
     local b80 b443
-    b80=$(ss -ltnH 'sport = :80' 2>/dev/null | head -1)
-    b443=$(ss -ltnH 'sport = :443' 2>/dev/null | head -1)
+    b80=$(_port_owner 80)
+    b443=$(_port_owner 443)
     if [ -n "$b80" ] || [ -n "$b443" ]; then
-        _kv "Ports 80/443" "$(_dot warn) ${C_WARN}in use (will be freed for Apache/SSL)${CR}"
+        _kv "Ports 80/443" "$(_dot warn) ${C_WARN}in use by ${b80:-—} / ${b443:-—}${CR}"
     else
         _kv "Ports 80/443" "$(_dot ok) ${C_OK}free${CR}"
     fi
@@ -2301,7 +2716,7 @@ function install_bot() {
 
         echo 'phpmyadmin phpmyadmin/dbconfig-install boolean true' | sudo debconf-set-selections
         local pma_pass
-        pma_pass=$(openssl rand -base64 18 | tr -dc 'a-zA-Z0-9' | cut -c1-16)
+        pma_pass=$(random_secret)
         echo "phpmyadmin phpmyadmin/app-password-confirm password ${pma_pass}" | sudo debconf-set-selections
         echo "phpmyadmin phpmyadmin/mysql/admin-pass password ${pma_pass}" | sudo debconf-set-selections
         echo "phpmyadmin phpmyadmin/mysql/app-pass password ${pma_pass}" | sudo debconf-set-selections
@@ -2364,8 +2779,7 @@ function install_bot() {
             install_pause "Creating bot directory"
         fi
 
-        TEMP_DIR="/tmp/manifold-bot"
-        rm -rf "$TEMP_DIR"; mkdir -p "$TEMP_DIR"
+        TEMP_DIR=$(mktemp -d) || install_pause "Creating a temporary folder"
         run_step "Downloading ${PRODUCT_NAME} (${SRC_LABEL_RESUME})" "fetch_zip '$ZIP_URL' '$TEMP_DIR/bot.zip'" \
             || { show_step_error; install_pause "Downloading bot files"; }
         run_step "Extracting source files" "unzip -o '$TEMP_DIR/bot.zip' -d '$TEMP_DIR'" \
@@ -2377,14 +2791,14 @@ function install_bot() {
             install_pause "Locating extracted files"
         fi
         purge_installer_dir "$EXTRACTED_DIR"
+        purge_dev_files "$EXTRACTED_DIR"
         move_extracted_files "$EXTRACTED_DIR" "$BOT_DIR" || {
             echo -e "\e[91mError: Failed to move extracted files.\033[0m"
             install_pause "Moving bot files"
         }
         purge_installer_dir "$BOT_DIR"
         rm -rf "$TEMP_DIR"
-        sudo chown -R www-data:www-data "$BOT_DIR"
-        sudo chmod -R 755 "$BOT_DIR"
+        secure_bot_files "$BOT_DIR"
         wait
         run_step "Installing PHP dependencies (composer)" "install_php_deps '$BOT_DIR'" \
             || { show_step_error; install_pause "Installing PHP dependencies"; }
@@ -2464,43 +2878,13 @@ function install_bot() {
     else
         echo -e " ${C_OK}●${CR} ${C_DIM}SSL certificate already configured - skipping.${CR}"
     fi
+    # Manifold Bot: Apache now holds port 80; certificates renewing on it keep renewing.
+    protect_cert_renewals
     # ╰─────────────────────────────────────────────────────────────╯
 
     # ╭──────────────────────── PHASE: VHOST ───────────────────────╮
     if ! phase_done VHOST; then
-        VHOST_FILE="/etc/apache2/sites-available/${DOMAIN_NAME}.conf"
-        sudo tee "$VHOST_FILE" > /dev/null <<EOF
-<VirtualHost *:80>
-    ServerName $DOMAIN_NAME
-    DocumentRoot $BOT_DIR
-    <Directory $BOT_DIR>
-        Options Indexes FollowSymLinks
-        AllowOverride All
-        Require all granted
-    </Directory>
-    Include /etc/apache2/conf-available/phpmyadmin.conf
-    ErrorLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-error.log
-    CustomLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-access.log combined
-</VirtualHost>
-EOF
-        VHOST_SSL_FILE="/etc/apache2/sites-available/${DOMAIN_NAME}-ssl.conf"
-        sudo tee "$VHOST_SSL_FILE" > /dev/null <<EOF
-<VirtualHost *:443>
-    ServerName $DOMAIN_NAME
-    DocumentRoot $BOT_DIR
-    SSLEngine on
-    SSLCertificateFile /etc/letsencrypt/live/$DOMAIN_NAME/fullchain.pem
-    SSLCertificateKeyFile /etc/letsencrypt/live/$DOMAIN_NAME/privkey.pem
-    <Directory $BOT_DIR>
-        Options Indexes FollowSymLinks
-        AllowOverride All
-        Require all granted
-    </Directory>
-    Include /etc/apache2/conf-available/phpmyadmin.conf
-    ErrorLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-error.log
-    CustomLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-access.log combined
-</VirtualHost>
-EOF
+        apply_bot_sites "$DOMAIN_NAME" "$BOT_DIR" || install_pause "Writing Apache sites"
         run_step "Configuring Apache virtual hosts" \
             "a2ensite '${DOMAIN_NAME}.conf' && a2ensite '${DOMAIN_NAME}-ssl.conf' ; a2dissite 000-default.conf 2>/dev/null ; a2dissite 000-default-le-ssl.conf 2>/dev/null ; a2dissite default-ssl.conf 2>/dev/null ; rm -f /etc/apache2/sites-enabled/000-default.conf /etc/apache2/sites-enabled/000-default-le-ssl.conf /etc/apache2/sites-enabled/default-ssl.conf ; rm -f /etc/apache2/sites-available/000-default.conf /etc/apache2/sites-available/000-default-le-ssl.conf /etc/apache2/sites-available/default-ssl.conf ; a2enmod ssl ; a2enmod rewrite ; systemctl restart apache2" \
             || { show_step_error; install_pause "Configuring Apache virtual hosts"; }
@@ -2616,7 +3000,7 @@ EOF
         MYSQL_IDENT_SQL="IDENTIFIED WITH $MYSQL_AUTH_PLUGIN BY"
     fi
 
-    randomdbpass=$(openssl rand -base64 10 | tr -dc 'a-zA-Z0-9' | cut -c1-8)
+    randomdbpass=$(random_secret)
     randomdbdb=$(openssl rand -base64 10 | tr -dc 'a-zA-Z' | cut -c1-8)
     dbname="manifoldbot"
 
@@ -2685,6 +3069,8 @@ EOF
             }
         fi
         sleep 1
+        # Private before anything is in it.
+        sudo install -m 600 -o www-data -g www-data /dev/null "$BOT_DIR/config.php"
         cat <<EOF > "$BOT_DIR/config.php"
 <?php
 // This variable added for high load panels which their response time is long and bot can't communicate with online panel!
@@ -2703,8 +3089,6 @@ try { \$pdo = new PDO(\$dsn, \$usernamedb, \$passworddb, \$options); \$pdo->exec
 \$usernamebot = '${YOUR_BOTNAME}';
 ?>
 EOF
-        sudo chown www-data:www-data "$BOT_DIR/config.php" 2>/dev/null
-        sudo chmod 640 "$BOT_DIR/config.php" 2>/dev/null
         mark_phase CONFIG
     else
         echo -e " ${C_OK}●${CR} ${C_DIM}config.php already written - skipping.${CR}"
@@ -2726,6 +3110,7 @@ EOF
         sleep 5
         run_step "Initializing database tables" "cd '$BOT_DIR' && php${PHP_VER} table.php" \
             || { show_step_error; install_pause "Initializing database tables"; }
+        secure_bot_files "$BOT_DIR"
         mark_phase WEBHOOK
     fi
     # ╰─────────────────────────────────────────────────────────────╯
@@ -2742,11 +3127,11 @@ EOF
     [ -n "$YOUR_BOTNAME" ] && _kv "Bot" "https://t.me/${YOUR_BOTNAME#@}"
     _kv "Admin" "${YOUR_CHAT_ID}"
     _kv "Website" "https://${YOUR_DOMAIN}"
-    _kv "phpMyAdmin" "https://${YOUR_DOMAIN}/phpmyadmin"
     _sec "Saved on this server"
     _kv "Database" "${dbname} ${C_DIM}· user${CR} ${dbuser} ${C_DIM}· password in config.php${CR}"
     _kv "DB root" "/root/confmirza/dbrootmirza.txt"
     _kv "Config" "${BOT_DIR}/config.php"
+    show_phpmyadmin_access
     _sec "Next"
     printf " ${C_KEY}%-14s${CR} %s\n" "manifold-bot" "open the menu any time"
     printf " ${C_KEY}%-14s${CR} %s\n" "manifold-bot backup" "send a database backup to Telegram"
@@ -2797,8 +3182,7 @@ function update_bot() {
         echo -e "\e[91mError: this version of ${PRODUCT_NAME} requires PHP ${PHP_MIN_VERSION}+. The update was aborted and your bot files were left untouched.\033[0m"
         sleep 2; show_menu; return 1
     fi
-    TEMP_DIR="/tmp/manifold-bot_update"
-    rm -rf "$TEMP_DIR"; mkdir -p "$TEMP_DIR"
+    TEMP_DIR=$(mktemp -d) || { echo -e "\e[91mError: no temporary folder could be made.\033[0m"; exit 1; }
     run_step "Downloading ${TARGET_LABEL}" "fetch_zip '$ZIP_URL' '$TEMP_DIR/bot.zip'" \
         || { show_step_error; echo -e "\e[91mError: Failed to download update package.\033[0m"; exit 1; }
     run_step "Extracting update package" "unzip -o -q '$TEMP_DIR/bot.zip' -d '$TEMP_DIR'" \
@@ -2818,7 +3202,7 @@ function update_bot() {
     CONFIG_PATH="$BOT_DIR/config.php"
     TEMP_CONFIG="/root/manifold-bot_config_backup.php"
     if [ -f "$CONFIG_PATH" ]; then
-        cp "$CONFIG_PATH" "$TEMP_CONFIG" || {
+        install -m 600 "$CONFIG_PATH" "$TEMP_CONFIG" || {
             echo -e "\e[91mConfig file backup failed!\033[0m"
             exit 1
         }
@@ -2831,7 +3215,7 @@ function update_bot() {
     QR_BACKGROUND_BACKUP="/root/manifold-bot_custom_qr.jpg"
     rm -f "$QR_BACKGROUND_BACKUP"
     [ -f "$BOT_DIR/custom.jpg" ] && cp "$BOT_DIR/custom.jpg" "$QR_BACKGROUND_BACKUP"
-    run_step "Backing up vpnbots" "backup_vpnbots '$BOT_DIR'" \
+    new_vpnbot_backup && run_step "Backing up vpnbots" "backup_vpnbots '$BOT_DIR'" \
         || { show_step_error
              echo -e "\e[91mError: Failed to backup vpnbots.\033[0m"
              rm -rf "$TEMP_DIR"; sleep 2; show_menu; return 1; }
@@ -2848,6 +3232,7 @@ function update_bot() {
     }
     sudo mkdir -p "$BOT_DIR"
     purge_installer_dir "$EXTRACTED_DIR"
+    purge_dev_files "$EXTRACTED_DIR"
     purge_installer_dir "$BOT_DIR"
     move_extracted_files "$EXTRACTED_DIR" "$BOT_DIR" || {
         echo -e "\e[91mFile transfer failed!\033[0m"
@@ -2856,6 +3241,7 @@ function update_bot() {
     }
     purge_installer_dir "$BOT_DIR"
     if [ -f "$TEMP_CONFIG" ]; then
+        chown www-data:www-data "$TEMP_CONFIG" 2>/dev/null
         sudo mv "$TEMP_CONFIG" "$CONFIG_PATH" || {
             echo -e "\e[91mConfig file restore failed!\033[0m"
             echo -e "\e[93mvpnbot backup: ${VPNBOT_BACKUP}\033[0m"
@@ -2863,6 +3249,7 @@ function update_bot() {
         }
     fi
     if [ -f "$CONFIG_PATH" ] && grep -q 'PDO::MYSQL_ATTR_INIT_COMMAND' "$CONFIG_PATH"; then
+        sudo install -m 600 /dev/null "$CONFIG_PATH.new"
         sed -E '/^[[:space:]]*PDO::MYSQL_ATTR_INIT_COMMAND => "[^"]*",[[:space:]]*$/d; s/ PDO::MYSQL_ATTR_INIT_COMMAND => "[^"]*",//; s/(\$pdo = new PDO\(\$dsn, \$usernamedb, \$passworddb, \$options\);)/\1 $pdo->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");/' \
             "$CONFIG_PATH" > "$CONFIG_PATH.new" && php -l "$CONFIG_PATH.new" >/dev/null 2>&1 \
             && sudo mv "$CONFIG_PATH.new" "$CONFIG_PATH" || sudo rm -f "$CONFIG_PATH.new"
@@ -2896,47 +3283,14 @@ function update_bot() {
     else
         echo -e "\n\e[91mWarning: install.sh not found in update files.\033[0m"
     fi
-    sudo chown -R www-data:www-data "$BOT_DIR"
-    sudo chmod -R 755 "$BOT_DIR"
+    secure_bot_files "$BOT_DIR" || echo -e "\e[91mWarning: the permissions of $BOT_DIR could not be set.\033[0m"
     DOMAIN_NAME=""
     if [ -f "$CONFIG_PATH" ]; then
         DOMAIN_NAME=$(grep "^\$domainhosts" "$CONFIG_PATH" | cut -d"'" -f2 | cut -d'/' -f1)
     fi
     if [ -n "$DOMAIN_NAME" ]; then
         echo -e "\e[33mUpdating Apache VirtualHost configuration for domain: $DOMAIN_NAME\033[0m"
-        VHOST_FILE="/etc/apache2/sites-available/${DOMAIN_NAME}.conf"
-        sudo tee "$VHOST_FILE" > /dev/null <<EOF
-<VirtualHost *:80>
-    ServerName $DOMAIN_NAME
-    DocumentRoot $BOT_DIR
-    <Directory $BOT_DIR>
-        Options Indexes FollowSymLinks
-        AllowOverride All
-        Require all granted
-    </Directory>
-    Include /etc/apache2/conf-available/phpmyadmin.conf
-    ErrorLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-error.log
-    CustomLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-access.log combined
-</VirtualHost>
-EOF
-        VHOST_SSL_FILE="/etc/apache2/sites-available/${DOMAIN_NAME}-ssl.conf"
-        sudo tee "$VHOST_SSL_FILE" > /dev/null <<EOF
-<VirtualHost *:443>
-    ServerName $DOMAIN_NAME
-    DocumentRoot $BOT_DIR
-    SSLEngine on
-    SSLCertificateFile /etc/letsencrypt/live/$DOMAIN_NAME/fullchain.pem
-    SSLCertificateKeyFile /etc/letsencrypt/live/$DOMAIN_NAME/privkey.pem
-    <Directory $BOT_DIR>
-        Options Indexes FollowSymLinks
-        AllowOverride All
-        Require all granted
-    </Directory>
-    Include /etc/apache2/conf-available/phpmyadmin.conf
-    ErrorLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-error.log
-    CustomLog \${APACHE_LOG_DIR}/${DOMAIN_NAME}-access.log combined
-</VirtualHost>
-EOF
+        apply_bot_sites "$DOMAIN_NAME" "$BOT_DIR" || echo -e "\e[91mWarning: the Apache sites could not be written.\033[0m"
         if ! sudo apache2ctl -S 2>/dev/null | grep -q "$DOMAIN_NAME"; then
             sudo a2ensite "${DOMAIN_NAME}.conf" 2>/dev/null || true
             sudo a2ensite "${DOMAIN_NAME}-ssl.conf" 2>/dev/null || true
@@ -2964,16 +3318,17 @@ EOF
         fi
     fi
     if [ -f "$CONFIG_PATH" ]; then
-        URL_PATH=$(grep "^\$domainhosts" "$CONFIG_PATH" | cut -d"'" -f2)
-        if [ -n "$URL_PATH" ]; then
-            run_step "Updating database tables" "curl -s 'https://$URL_PATH/table.php' > /dev/null" \
-                || echo -e "\e[91mSetup script execution failed! Check logs.\033[0m"
-        fi
+        # Manifold Bot: run locally so a failure shows (was an unchecked HTTP call).
+        run_step "Updating database tables and webhook" "refresh_db_schema '$(dirname "$CONFIG_PATH")'" \
+            || { show_step_error; echo -e "\e[91mThe database tables could not be brought up to date; the bot may not answer until this succeeds.\033[0m"; }
+        # Manifold Bot: certificates renewing on port 80 keep renewing alongside Apache.
+        protect_cert_renewals
         run_step "Setting vpnbot webhooks" "set_vpnbot_webhooks '$CONFIG_PATH'" \
             || echo -e "\e[93mWarning: vpnbot webhook update failed.\033[0m"
     fi
     rm -rf "$TEMP_DIR"
     echo -e "\n\e[92m${PRODUCT_NAME} updated successfully.\033[0m"
+    show_phpmyadmin_access
     if [ -f "/root/install.sh" ]; then
         sudo chmod +x /root/install.sh
         sudo ln -sf /root/install.sh /usr/local/bin/${CLI_NAME}
@@ -3061,7 +3416,11 @@ function remove_bot() {
     }
     sudo apt-get autoremove --purge -y
     sudo apt-get autoclean -y
-    sudo rm -rf /etc/apache2 /var/www/html
+    sudo rm -rf /etc/apache2
+    # Manifold Bot: /var/www/html can hold other sites' files (nginx's default page and
+    # the like); only Apache's stock page goes, and the folder only when it is then empty.
+    grep -qs 'Apache2 .*Default Page' /var/www/html/index.html && sudo rm -f /var/www/html/index.html
+    sudo rmdir /var/www/html 2>/dev/null || echo -e "\e[93mKept /var/www/html: it holds files that are not the bot's.\033[0m" | tee -a "$LOG_FILE"
     echo -e "\e[33mRemoving Apache and PHP configurations...\033[0m" | tee -a "$LOG_FILE"
     sudo a2disconf phpmyadmin.conf &>/dev/null
     sudo rm -f /etc/apache2/conf-available/phpmyadmin.conf

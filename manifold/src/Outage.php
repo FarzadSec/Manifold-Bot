@@ -28,7 +28,9 @@ final class ManifoldOutage
     public static function reachable(array $panel): bool
     {
         if (($panel['type'] ?? '') === 'manifold') {
-            return (new ManifoldApi($panel))->status()['ok'];
+            // A certificate the bot refuses is no outage: the customers' services go on.
+            $r = (new ManifoldApi($panel))->status();
+            return $r['ok'] || !empty($r['refused']);
         }
         if (($panel['type'] ?? '') === 'Manualsale') {
             return true;

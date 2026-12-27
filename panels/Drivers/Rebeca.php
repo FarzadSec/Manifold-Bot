@@ -1,5 +1,6 @@
 <?php
 
+// Manifold Bot: the bot's own subscription address has a random token (manifold/src/SubAddress.php).
 class RebecaPanelDriver extends BasePanelDriver
 {
     public function create(array $vars)
@@ -36,7 +37,7 @@ class RebecaPanelDriver extends BasePanelDriver
             $sub_url = $data_Output['subscription_url'];
             $sub_url = absoluteSubscriptionUrl($sub_url, $Get_Data_Panel['url_panel']);
             if ($invoice != false) {
-                $sub_url = "https://$domainhosts/sub/" . $invoice['id_invoice'];
+                $sub_url = ManifoldSubAddress::url($invoice, $domainhosts);
             }
             $Output['status'] = 'successful';
             $Output['username'] = $data_Output['username'];
@@ -76,7 +77,7 @@ class RebecaPanelDriver extends BasePanelDriver
                 $sub_url = $UsernameData['subscription_url'];
                 $sub_url = absoluteSubscriptionUrl($sub_url, $Get_Data_Panel['url_panel']);
                 if ($invoice != false) {
-                    $sub_url = "https://$domainhosts/sub/" . $invoice['id_invoice'];
+                    $sub_url = ManifoldSubAddress::url($invoice, $domainhosts);
                 }
                 if ($UsernameData['online_at']) {
                     $dateTime = new DateTime($UsernameData['online_at'], new DateTimeZone('UTC'));

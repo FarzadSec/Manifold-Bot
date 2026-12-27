@@ -1,5 +1,6 @@
 <?php
 
+// Manifold Bot: the bot's own subscription address has a random token (manifold/src/SubAddress.php).
 class MirzaAgentPanelDriver extends BasePanelDriver
 {
     public function create(array $vars)
@@ -36,7 +37,7 @@ class MirzaAgentPanelDriver extends BasePanelDriver
         } else {
             $data_Output = $data_Output['obj'];
             if ($invoice != false) {
-                $data_Output['subscription_url'] = "https://$domainhosts/sub/" . $invoice['id_invoice'];
+                $data_Output['subscription_url'] = ManifoldSubAddress::url($invoice, $domainhosts);
             }
             $Output['status'] = 'successful';
             $Output['username'] = $data_Output['username'];
@@ -74,7 +75,7 @@ class MirzaAgentPanelDriver extends BasePanelDriver
             }
             $UsernameData = $UsernameData['obj']['user'];
             if ($invoice != false) {
-                $UsernameData['subscription_url'] = "https://$domainhosts/sub/" . $invoice['id_invoice'];
+                $UsernameData['subscription_url'] = ManifoldSubAddress::url($invoice, $domainhosts);
             }
             $Output = array(
                 'status' => $UsernameData['status'],

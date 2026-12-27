@@ -15,12 +15,13 @@ require_once 'panels.php';
 $textbotlang = languagechange();
 $text = restoreCustomEmojiLabel($text);
 #-----------telegram_ip_ranges------------#
+// Manifold Bot: refusals answer 403 and are logged (manifold/src/WebhookGuard.php).
 if (!checktelegramip())
-    die("Unauthorized access");
+    ManifoldWebhookGuard::reject('ip');
 #-----------end telegram_ip_ranges------------#
 $webhookSecret = ensureWebhookSecret();
 if (!$webhookSecret['created'] && $webhookSecret['secret'] !== '' && !webhookSecretMatches($webhookSecret['secret']))
-    die("Unauthorized access");
+    ManifoldWebhookGuard::reject('secret');
 if ($is_bot)
     return;
 // Manifold Bot: Telegram Business chats (manifold/src/Business.php).

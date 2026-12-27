@@ -157,6 +157,25 @@ If every service was found, press the button below.',
             'noPremiumEmoji' => '⛔️ No premium emoji in this message. Pick them from Telegram\'s premium emoji panel.',
             'emojiAdded' => '✅ Now animated: {emoji}',
         ],
+        // The certificate check of panel connections (manifold/src/Tls.php).
+        'tls' => [
+            'ask' => "🔐 <b>This address has no public certificate</b>\nNo public authority vouches for the certificate of <code>{host}</code> (self-signed, expired, without its full chain, or for another name).\n\nNames: <code>{names}</code>\nIssuer: {issuer}\nValid until: {until}\nSHA-256 fingerprint:\n<code>{fp}</code>\n\nCompare the fingerprint with the certificate on the panel's server. On that server:\n<code>openssl x509 -noout -fingerprint -sha256 -in cert.pem</code>\n\nIf they are the same, confirm it; from then on the bot accepts only this certificate from this address.",
+            'btnTrust' => '✅ Trust this certificate',
+            'trusted' => '✅ The certificate of <code>{host}</code> is saved. From now on the bot accepts only this one from this address (a valid public certificate is always accepted).',
+            'stale' => 'This address shows yet another certificate by now; confirm the newer message.',
+            'pinnedFirst' => "🔐 <b>A panel's certificate was saved</b>\nFrom this version on the bot checks the certificates of panels. <code>{host}</code> has no public certificate, so the one it showed now was saved for it, and only this one is accepted from now on.\n\nNames: <code>{names}</code>\nIssuer: {issuer}\nValid until: {until}\nSHA-256 fingerprint:\n<code>{fp}</code>\n\nYou do not have to do anything. To be sure, compare it with the certificate on the panel's server; if it differs, change the panel's password or token.",
+            'keptName' => "🔐 <b>A panel's certificate was saved</b>\nFrom this version on the bot checks the certificates of panels. The certificate of <code>{host}</code> is valid, but for the name <code>{name}</code>, not for this address. From now on only a valid certificate for that name is accepted from this address; renewing it needs nothing from you.\n\nIssuer: {issuer}\nValid until: {until}\nSHA-256 fingerprint:\n<code>{fp}</code>\n\nYou do not have to do anything, unless that name is not your panel's.",
+            'refusedNew' => "⛔️ <b>The bot did not connect to <code>{host}</code>: its certificate is not confirmed</b>\nNo public authority vouches for this certificate and you have not confirmed it. Until then buying, renewing and showing services of this panel does not work; the panel's token and password were not sent.\n\nNames: <code>{names}</code>\nIssuer: {issuer}\nValid until: {until}\nSHA-256 fingerprint:\n<code>{fp}</code>\n\nIf this is the certificate on the panel's server, press the button below. Better still: get a public certificate for the panel's domain.",
+            'refusedChanged' => "⛔️ <b>The certificate of <code>{host}</code> has changed and the bot did not connect</b>\nEither you changed the panel's certificate, or somebody is between the bot and the panel. Until you confirm it, buying, renewing and showing services of this panel does not work; the panel's token and password were not sent.\n\nNew certificate:\nNames: <code>{names}</code>\nIssuer: {issuer}\nValid until: {until}\nSHA-256 fingerprint:\n<code>{fp}</code>\n\nFingerprint until now:\n<code>{old}</code>\n\nPress the button below only if you changed the certificate yourself.",
+            'refusedShort' => "The SSL certificate of {host} is not confirmed or has changed; the bot's separate message to its owner has the fingerprint and a button to confirm it.",
+        ],
+        // table.php opened in a browser (manifold/src/Maintenance.php).
+        'maintenance' => [
+            'ask' => 'This page brings the database tables up to date and sets the webhook again. Enter the bot token (the one BotFather gave you).',
+            'wrong' => 'This is not the bot token.',
+            'button' => 'Update',
+            'done' => '✅ The database tables are up to date and the webhook is set.',
+        ],
         'delivery' => [
             'header' => '✅ <b>Your service is ready</b>',
             'headerTest' => '🎁 <b>Your test account is ready</b>',

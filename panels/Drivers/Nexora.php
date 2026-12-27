@@ -1,5 +1,6 @@
 <?php
 
+// Manifold Bot: the bot's own subscription address has a random token (manifold/src/SubAddress.php).
 class NexoraPanelDriver extends BasePanelDriver
 {
     public function create(array $vars)
@@ -28,7 +29,7 @@ class NexoraPanelDriver extends BasePanelDriver
         } else {
             $Output['status'] = 'successful';
             $Output['username'] = $data_Output['name'];
-            $Output['subscription_url'] = $invoice != false ? "https://$domainhosts/sub/" . $invoice['id_invoice'] : $data_Output['subUrl'];
+            $Output['subscription_url'] = $invoice != false ? ManifoldSubAddress::url($invoice, $domainhosts) : $data_Output['subUrl'];
             $Output['configs'] = links_nexora($data_Output['subUrl']);
         }
         return $Output;
@@ -62,7 +63,7 @@ class NexoraPanelDriver extends BasePanelDriver
                 'online_at' => $UsernameData['onlineAt'] > time() - 90 ? "online" : ($UsernameData['onlineAt'] ? gmdate('Y-m-d H:i:s', $UsernameData['onlineAt']) : null),
                 'used_traffic' => $UsernameData['up'] + $UsernameData['down'],
                 'links' => [],
-                'subscription_url' => $invoice != false ? "https://$domainhosts/sub/" . $invoice['id_invoice'] : $UsernameData['subUrl'],
+                'subscription_url' => $invoice != false ? ManifoldSubAddress::url($invoice, $domainhosts) : $UsernameData['subUrl'],
                 'sub_updated_at' => $UsernameData['subFetchedAt'] ? date('c', $UsernameData['subFetchedAt']) : null,
                 'sub_last_user_agent' => $UsernameData['subClient'] ?: null,
                 'uuid' => null,

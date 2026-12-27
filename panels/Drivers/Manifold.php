@@ -86,7 +86,7 @@ class ManifoldPanelDriver extends BasePanelDriver
     private static function botSubscription($invoice, $domainhosts): ?string
     {
         if (is_array($invoice) && !empty($invoice['id_invoice'])) {
-            return "https://$domainhosts/sub/" . $invoice['id_invoice'];
+            return ManifoldSubAddress::url($invoice, $domainhosts);
         }
         return null;
     }

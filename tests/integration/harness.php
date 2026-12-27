@@ -5,6 +5,11 @@
 //
 // Usage from a test file:  require 'harness.php'; mb_setup(); mb_text(2001, '/start');
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit;
+}
+
 const MB_ADMIN = 1000;
 const MB_PORT_BOT = 18080;
 const MB_PORT_TG = 18081;
@@ -195,7 +200,7 @@ function mb_post_update(array $update, string $path = '/index.php', ?string $sec
 {
     $update['update_id'] = ++$GLOBALS['mb']['update'] + random_int(0, 1000) * 100000;
     $offset = mb_log_size();
-    $ch = curl_init('http://127.0.0.1:' . MB_PORT_BOT . $path . '?secret=' . urlencode($secret ?? mb_secret()));
+    $ch = curl_init('http://127.0.0.1:' . ($GLOBALS['mb']['bot_port'] ?? MB_PORT_BOT) . $path . '?secret=' . urlencode($secret ?? mb_secret()));
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode($update, JSON_UNESCAPED_UNICODE),

@@ -15,7 +15,7 @@ if (!is_array($data) || !isset($data['hashid'], $data['authority'], $data['statu
     http_response_code(400);
     exit('invalid request');
 }
-$hashid = $data['hashid'];
+$hashid = is_scalar($data['hashid']) ? (string) $data['hashid'] : '';
 $authority = $data['authority'];
 $StatusPayment = $data['status'];
 $setting = config_all('setting');
@@ -30,6 +30,13 @@ if ($Payment_reports['payment_Status'] == "expire") {
 }
 $invoice_id = $Payment_reports['id_order'];
 $price = $Payment_reports['price'];
+// Manifold Bot: the callback counts only for the order its authority was issued for.
+$authority = ManifoldIranpay1::authority($Payment_reports, $authority, [ManifoldIranpay1::class, 'usedElsewhere']);
+if ($authority === null) {
+    ManifoldIranpay1::logRefusal($invoice_id, 'the authority of the callback is not the one issued for it');
+    http_response_code(403);
+    exit('payment refused');
+}
 // verify Transaction
 $dec_payment_status = "";
 $payment_status = "";
@@ -41,7 +48,7 @@ if ($StatusPayment == 100) {
         "hashid" => $invoice_id,
     ];
     curl_setopt_array($curl, array(
-        CURLOPT_URL => "https://tetra98.com/api/verify",
+        CURLOPT_URL => ManifoldIranpay1::base() . "/api/verify",
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_ENCODING => '',
         CURLOPT_MAXREDIRS => 10,
@@ -57,7 +64,18 @@ if ($StatusPayment == 100) {
     ));
     $response = curl_exec($curl);
     $response = json_decode($response, true);
-    if (!empty($response['status']) && $response['status'] == 100) {
+    $verified = is_array($response) && !empty($response['status']) && $response['status'] == 100;
+    if ($verified) {
+        $mismatch = ManifoldIranpay1::mismatch($response, $invoice_id, $price);
+        if ($mismatch === '' && !ManifoldIranpay1::bind($authority, $invoice_id)) {
+            $mismatch = 'its authority belongs to another order';
+        }
+        if ($mismatch !== '') {
+            ManifoldIranpay1::logRefusal($invoice_id, $mismatch);
+            $verified = false;
+        }
+    }
+    if ($verified) {
         $payment_status = $textbotlang['paymentGateway']['statusSuccess'];
         $dec_payment_status = $textbotlang['paymentGateway']['descThanks'];
         $Payment_report = select("payment_report", "*", "id_order", $invoice_id, "select");

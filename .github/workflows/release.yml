@@ -14,22 +14,30 @@ on:
         description: Existing tag to build the hosting bundle for
         required: true
 
+# Building runs other people's code (Composer packages, actions): it gets a token that can
+# only read. The one that can write goes to the job that publishes, which runs none.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   bundle:
     runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.tag.outputs.skip }}
+      name: ${{ steps.tag.outputs.name }}
+      file: ${{ steps.bundle.outputs.file }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.sha }}
 
       - name: Resolve tag
         id: tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GIVEN: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
             name=$(tr -d '[:space:]' < version)
@@ -38,13 +46,14 @@ jobs:
               echo "skip=true" >> "$GITHUB_OUTPUT"
             fi
           else
-            name="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+            name="$GIVEN"
           fi
+          case "$name" in ''|*[!A-Za-z0-9._-]*) echo "not a release name: $name"; exit 1 ;; esac
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
       - name: Setup PHP
         if: steps.tag.outputs.skip != 'true'
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: '8.2'
           extensions: curl, mbstring, zip, gd, dom, simplexml, xmlwriter, xmlreader, fileinfo, iconv, bcmath
@@ -70,12 +79,33 @@ jobs:
           echo "file=${FILE}" >> "$GITHUB_OUTPUT"
           unzip -l "${FILE}" | tail -1
 
-      - name: Attach bundle to release
+      - name: Hand the bundle to the publishing job
         if: steps.tag.outputs.skip != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bundle
+          path: ${{ steps.bundle.outputs.file }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: bundle
+    if: needs.bundle.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Get the bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bundle
+
+      - name: Attach bundle to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.tag.outputs.name }}
-          FILE: ${{ steps.bundle.outputs.file }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.bundle.outputs.name }}
+          FILE: ${{ needs.bundle.outputs.file }}
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --target "$GITHUB_SHA" --title "Manifold Bot $TAG" --generate-notes
