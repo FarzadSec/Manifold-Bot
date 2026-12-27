@@ -11,9 +11,11 @@ if (PHP_SAPI !== 'cli') {
 }
 
 const MB_ADMIN = 1000;
-const MB_PORT_BOT = 18080;
-const MB_PORT_TG = 18081;
-const MB_PORT_MF = 18082;
+// MB_PORT_BASE moves every test server, so two checkouts can run the suite at once.
+define('MB_PORT_BASE', (int) (getenv('MB_PORT_BASE') ?: 18080));
+const MB_PORT_BOT = MB_PORT_BASE;
+const MB_PORT_TG = MB_PORT_BASE + 1;
+const MB_PORT_MF = MB_PORT_BASE + 2;
 
 $GLOBALS['mb'] = [
     'repo' => realpath(__DIR__ . '/../..'),
