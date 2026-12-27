@@ -4,10 +4,10 @@
 // it), and a different one is refused before the panel's token is sent.
 require __DIR__ . '/harness.php';
 
-const TLS_BOT = 18084;
-const TLS_OLD = 18085;
-const TLS_NEW = 18086;
-const TLS_IP = 18087;
+const TLS_BOT = MB_PORT_BASE + 4;
+const TLS_OLD = MB_PORT_BASE + 5;
+const TLS_NEW = MB_PORT_BASE + 6;
+const TLS_IP = MB_PORT_BASE + 7;
 
 // --- certificates ---------------------------------------------------------------------------
 $dir = mb_run() . '/.test/tls';
