@@ -528,11 +528,43 @@ class ManifoldPanelDriver extends BasePanelDriver
         $service = (string) $vars['username'];
         $api = $this->api($panel);
         $product = is_array($vars['product'] ?? null) ? $vars['product'] : null;
+        // Renewed into a plan for another number of people: first the accounts that plan has.
+        $invoice = is_array($vars['invoice'] ?? null) ? $vars['invoice'] : ['username' => $service];
+        $target = ManifoldUpgrade::target($panel, $product, $invoice);
+        $reshaped = null;
+        if ($target !== null) {
+            $reshaped = ManifoldUpgrade::reshape($api, $panel, $service, $target);
+            if (!$reshaped['ok']) {
+                return ['status' => false, 'msg' => $reshaped['msg']];
+            }
+        }
         // A renewal also brings the service onto inbounds added to its plan since it was sold.
         $this->attachNewInbounds($api, $panel, $service, $product);
         $volume = self::perAccount($panel, $service, intval($vars['data_limit_new'] ?? 0));
         $expiry = intval($vars['time_new'] ?? 0) * 1000;
-        return $this->applyToAll($api, $panel, $service, fn() => ['totalGB' => $volume, 'expiryTime' => $expiry, 'enable' => true]);
+        $count = count(ManifoldBundle::accounts((string) $panel['code_panel'], $service));
+        $resized = $reshaped !== null && ($reshaped['added'] || $reshaped['removed']);
+        $result = $this->applyToAll($api, $panel, $service, function ($account, $index) use ($volume, $expiry, $reshaped, $resized, $target, $count) {
+            $fields = ['totalGB' => $volume, 'expiryTime' => $expiry, 'enable' => true];
+            if ($resized) {
+                // As a purchase writes them: "<note> | 2/2" on each account of several.
+                $fields['comment'] = trim($reshaped['note'] . ($count > 1 ? ' | ' . ($index + 1) . '/' . $count : ''));
+            }
+            if ($reshaped !== null && ($target['group'] ?? '') !== '') {
+                $fields['group'] = $target['group'];
+            }
+            return $fields;
+        });
+        if (!$result['status']) {
+            if ($reshaped !== null) {
+                ManifoldUpgrade::undo($api, $panel, $service, $reshaped);
+            }
+            return $result;
+        }
+        if ($resized) {
+            $result['manifold'] = ['added' => $reshaped['added'], 'removed' => $reshaped['removed'], 'count' => $count, 'product' => (string) $product['code_product']];
+        }
+        return $result;
     }
 
     public function extraVolume(array $vars)

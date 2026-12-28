@@ -29,10 +29,31 @@ class ManifoldDelivery
         return htmlspecialchars($value, ENT_NOQUOTES, 'UTF-8');
     }
 
-    /** Finds the product a service was sold as, for its deliver settings. */
+    /**
+     * Finds the product a service was sold or last renewed as, for its deliver settings and its
+     * number of accounts: the latest paid renewal names its product, as the service view reads it.
+     */
     public static function productOf(array $invoice): ?array
     {
         global $pdo;
+        if (!empty($invoice['username'])) {
+            try {
+                $st = $pdo->prepare("SELECT value FROM service_other WHERE username = ? AND type IN ('extend_user', 'extends_not_user') AND status IN ('paid', '') ORDER BY id DESC LIMIT 1");
+                $st->execute([(string) $invoice['username']]);
+                $value = json_decode((string) $st->fetchColumn(), true);
+                $code = is_array($value) ? (string) ($value['code_product'] ?? '') : '';
+                if ($code !== '' && !in_array($code, ['custom_volume', 'customvolume'], true)) {
+                    $st = $pdo->prepare('SELECT * FROM product WHERE code_product = ? LIMIT 1');
+                    $st->execute([$code]);
+                    $row = $st->fetch(PDO::FETCH_ASSOC);
+                    if (is_array($row)) {
+                        return $row;
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('[manifold] renewed product: ' . $e->getMessage());
+            }
+        }
         if (empty($invoice['name_product'])) {
             return null;
         }
@@ -203,7 +224,8 @@ class ManifoldDelivery
     public static function compose(array $accounts, array $profile, array $meta): array
     {
         $deliver = $profile['deliver'];
-        $count = count($accounts);
+        // A delivery of some accounts only (people added by an upgrade) numbers them in the whole service.
+        $count = intval($meta['count'] ?? 0) ?: count($accounts);
         $appName = ($profile['app_name'] ?? '') !== '' ? $profile['app_name'] : self::t('appDefaultName');
         // The subscription link is for proxy apps (v2rayNG and the like): a plan with no
         // V2Ray inbound gets nothing from it there, so then it is only given for the app.
@@ -284,7 +306,8 @@ class ManifoldDelivery
                 ]);
             }
             if ($count > 1) {
-                $blocks[] = ManifoldTemplates::render('account', ['{n}' => (string) ($index + 1), '{count}' => (string) $count, '{username}' => self::code($email)]);
+                $n = intval($account['n'] ?? 0) ?: $index + 1;
+                $blocks[] = ManifoldTemplates::render('account', ['{n}' => (string) $n, '{count}' => (string) $count, '{username}' => self::code($email)]);
             }
             if (!empty($deliver['l2tp'])) {
                 // Every location's L2TP server in one block: the login is the same on all.
@@ -385,7 +408,7 @@ class ManifoldDelivery
             // The app's sign-in QR code: scanned in the app it signs in with both values.
             if ($wantsApp && !empty($deliver['app_qr'])) {
                 $steps[] = ['type' => 'qr', 'content' => ManifoldLinks::appSignIn($subUrl, $email), 'background' => false,
-                    'caption' => ManifoldTemplates::render('app_qr', ['{app}' => self::plain($appName), '{username}' => self::code($email), '{n}' => (string) ($index + 1)])];
+                    'caption' => ManifoldTemplates::render('app_qr', ['{app}' => self::plain($appName), '{username}' => self::code($email), '{n}' => (string) (intval($account['n'] ?? 0) ?: $index + 1)])];
             }
         }
         return $steps;
@@ -418,6 +441,21 @@ class ManifoldDelivery
      */
     public static function send(array $panel, string $service, $invoiceId, $userId, $replyMarkup = null, ?string $token = null, ?string $intro = null): bool
     {
+        return self::deliver($panel, $service, $invoiceId, $userId, $replyMarkup, $token, $intro, null, null);
+    }
+
+    /**
+     * Sends the accounts $emails of a service, numbered in the whole service, under $product's
+     * name and figures: the people an upgrade added, as a purchase of that plan sends them.
+     */
+    public static function sendAccounts(array $panel, string $service, array $emails, $userId, ?array $product, ?string $token = null): bool
+    {
+        $intro = self::t('headerAdded', ['{count}' => (string) count(ManifoldBundle::accounts((string) $panel['code_panel'], $service))]);
+        return self::deliver($panel, $service, null, $userId, null, $token, $intro, $product, $emails);
+    }
+
+    private static function deliver(array $panel, string $service, $invoiceId, $userId, $replyMarkup, ?string $token, ?string $intro, ?array $product, ?array $only): bool
+    {
         global $domainhosts;
         if (isTelegramChatIdEmpty($userId)) {
             return false;
@@ -426,8 +464,8 @@ class ManifoldDelivery
         if (!is_array($invoice)) {
             $invoice = select('invoice', '*', 'username', $service, 'select') ?: [];
         }
-        $isTest = self::isTest($invoice);
-        $profile = ManifoldProfile::effective($panel, $isTest ? null : self::productOf($invoice), $isTest);
+        $isTest = $product === null && self::isTest($invoice);
+        $profile = ManifoldProfile::effective($panel, $isTest ? null : ($product ?? self::productOf($invoice)), $isTest);
         $accounts = self::package($panel, $service);
         if (!$accounts) {
             return false;
@@ -435,6 +473,17 @@ class ManifoldDelivery
         if (($panel['subvip'] ?? '') === 'onsubvip' && !empty($invoice['id_invoice'])) {
             // The bot serves the first account's subscription at its own address.
             $accounts[0]['sub_url'] = ManifoldSubAddress::url($invoice, $domainhosts);
+        }
+        $count = count($accounts);
+        if ($only !== null) {
+            foreach ($accounts as $i => &$account) {
+                $account['n'] = $i + 1;
+            }
+            unset($account);
+            $accounts = array_values(array_filter($accounts, fn($a) => in_array($a['email'], $only, true)));
+            if (!$accounts) {
+                return false;
+            }
         }
         // An OpenVPN profile that asks for its login: the password comes from the panel.
         if (!empty($profile['deliver']['openvpn'])) {
@@ -452,15 +501,16 @@ class ManifoldDelivery
             }
             unset($account);
         }
-        $figures = self::figures($invoice, $isTest);
+        $figures = self::figures($product !== null ? ['Volume' => $product['Volume_constraint'] ?? 0, 'Service_time' => $product['Service_time'] ?? 0] : $invoice, $isTest);
         $steps = self::compose($accounts, $profile, [
             'title' => $intro ?? self::t($isTest ? 'headerTest' : 'header'),
-            'product' => self::plain((string) ($invoice['name_product'] ?? '')),
+            'product' => self::plain((string) ($product['name_product'] ?? $invoice['name_product'] ?? '')),
             'location' => self::plain((string) ($invoice['Service_location'] ?? $panel['name_panel'] ?? '')),
             'volume' => $figures['volume'],
             'days' => $figures['days'],
             'domain' => (string) ($domainhosts ?? ''),
             'reply_markup' => is_string($replyMarkup) ? $replyMarkup : null,
+            'count' => $count,
         ]);
         self::run($steps, $userId, $token);
         return true;
@@ -552,7 +602,8 @@ class ManifoldDelivery
 
     private static function sendText($userId, string $text, $replyMarkup, ?string $token): void
     {
-        $chunks = splitTelegramText($text);
+        // A reseller's bot loads its own Bot API helpers, without the splitter.
+        $chunks = function_exists('splitTelegramText') ? splitTelegramText($text) : [$text];
         foreach ($chunks as $n => $chunk) {
             $msg = ['chat_id' => $userId, 'text' => $chunk, 'parse_mode' => 'HTML', 'disable_web_page_preview' => true];
             if ($replyMarkup !== null && $n === count($chunks) - 1) {

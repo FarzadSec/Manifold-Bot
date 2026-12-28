@@ -66,6 +66,9 @@ $locations = [
 $links = function (array $c, array $inboundIds): array {
     $e = rawurlencode($c['email']);
     $password = (string) ($c['password'] ?? 'pw-' . substr(md5($c['email']), 0, 10));
+    // Like the panel, every account has a WireGuard key and address of its own.
+    $wgKey = (string) ($c['privateKey'] ?? 'ULaQxD24QGq6XBdI9Y4owI9UR9RloDIioN0KJlE3PXE=');
+    $wgHost = intval($c['wgHost'] ?? 2);
     $out = [];
     foreach ($inboundIds as $id) {
         switch (intval($id)) {
@@ -73,7 +76,7 @@ $links = function (array $c, array $inboundIds): array {
                 $out[] = 'vless://' . $c['id'] . '@de.example.com:443?type=tcp&security=reality#DE-VLESS-' . $e;
                 break;
             case 2:
-                $out[] = 'wireguard://ULaQxD24QGq6XBdI9Y4owI9UR9RloDIioN0KJlE3PXE%3D@de.example.com:51820?address=10.0.0.2%2F32&publickey=LLwo23Tdppkf6qAY9oxUfxlvrDyyfu%2FasBIvbgEDNE8%3D#DE-WG-' . $e;
+                $out[] = 'wireguard://' . rawurlencode($wgKey) . '@de.example.com:51820?address=10.0.0.' . $wgHost . '%2F32&publickey=LLwo23Tdppkf6qAY9oxUfxlvrDyyfu%2FasBIvbgEDNE8%3D#DE-WG-' . $e;
                 break;
             case 3:
                 $out[] = 'vless://' . $c['id'] . '@nl.example.com:8443?type=tcp#NL-VLESS-' . $e;
@@ -90,7 +93,7 @@ $links = function (array $c, array $inboundIds): array {
                 $out[] = 'openvpn://' . rtrim(strtr(base64_encode($profile), '+/', '-_'), '=');
                 break;
             case 7:
-                $out[] = 'wireguard://ULaQxD24QGq6XBdI9Y4owI9UR9RloDIioN0KJlE3PXE%3D@nl.example.com:51820?address=10.0.1.2%2F32&publickey=LLwo23Tdppkf6qAY9oxUfxlvrDyyfu%2FasBIvbgEDNE8%3D#NL-WG-' . $e;
+                $out[] = 'wireguard://' . rawurlencode($wgKey) . '@nl.example.com:51820?address=10.0.1.' . $wgHost . '%2F32&publickey=LLwo23Tdppkf6qAY9oxUfxlvrDyyfu%2FasBIvbgEDNE8%3D#NL-WG-' . $e;
                 break;
         }
     }
@@ -117,6 +120,16 @@ $entries = function (array $c, array $inboundIds) use ($links, $locations, $inbo
         }
     }
     return $out;
+};
+
+$newAccount = function (array $client, array $inboundIds) use (&$state): array {
+    $email = (string) $client['email'];
+    $client['id'] = $client['id'] ?? sprintf('%08x-0000-4000-8000-%012x', crc32($email), mt_rand());
+    $client['subId'] = $client['subId'] ?? substr(md5($email . random_bytes(4)), 0, 16);
+    $client['password'] = $client['password'] ?? 'pw-' . bin2hex(random_bytes(5));
+    $client['privateKey'] = $client['privateKey'] ?? base64_encode(random_bytes(32));
+    $client['wgHost'] = $client['wgHost'] ?? 2 + count($state['clients']);
+    return ['client' => $client, 'inboundIds' => $inboundIds, 'used' => 0, 'lastOnline' => 0];
 };
 
 switch (true) {
@@ -151,13 +164,63 @@ switch (true) {
             mf_reply(false, null, $email === '' ? 'email required' : 'duplicate email');
             break;
         }
-        $client['id'] = $client['id'] ?? sprintf('%08x-0000-4000-8000-%012x', crc32($email), mt_rand());
-        $client['subId'] = $client['subId'] ?? substr(md5($email), 0, 16);
-        $state['clients'][$email] = ['client' => $client, 'inboundIds' => $body['inboundIds'] ?? [], 'used' => 0, 'lastOnline' => 0];
+        $state['clients'][$email] = $newAccount($client, $body['inboundIds'] ?? []);
         mf_reply(true, null, 'added');
+        break;
+    case (bool) preg_match('~^/panel/api/clients/([^/]+)/accounts$~', $path, $m):
+        // Manifold 0.30: the accounts of a service, as the panel's SetAccounts makes them.
+        if (is_file($stateFile . '.noaccounts')) {
+            mf_reply(false, null, 'not found', 404);
+            break;
+        }
+        if (is_file($stateFile . '.accountsfail')) {
+            mf_reply(false, null, 'account 2: inbound 2: wireguard: no free address');
+            break;
+        }
+        $base = rawurldecode($m[1]);
+        $count = intval($body['count'] ?? 0);
+        $others = array_values((array) ($body['accounts'] ?? []));
+        if (!isset($state['clients'][$base]) || $count < 1 || $count > 20) {
+            mf_reply(false, null, 'user not found: ' . $base);
+            break;
+        }
+        foreach ($others as $o) {
+            if (!isset($state['clients'][$o]) || $o === $base) {
+                mf_reply(false, null, 'user not found: ' . $o);
+                break 2;
+            }
+        }
+        $limits = array_intersect_key($body, array_flip(['userLimit', 'limitIp', 'limitHwid', 'speedLimit']));
+        $keep = array_slice($others, 0, $count - 1);
+        $removed = array_slice($others, $count - 1);
+        foreach (array_merge([$base], $keep) as $e) {
+            $state['clients'][$e]['client'] = array_merge($state['clients'][$e]['client'], $limits);
+        }
+        $out = [['email' => $base, 'subId' => $state['clients'][$base]['client']['subId'], 'created' => false]];
+        foreach ($keep as $e) {
+            $out[] = ['email' => $e, 'subId' => $state['clients'][$e]['client']['subId'], 'created' => false];
+        }
+        for ($n = count($keep) + 2; $n <= $count; $n++) {
+            $name = $base . '_' . $n;
+            while (isset($state['clients'][$name])) {
+                $name = $base . '_' . $n . substr(bin2hex(random_bytes(2)), 0, 3);
+            }
+            $copy = array_diff_key($state['clients'][$base]['client'], array_flip(['id', 'subId', 'password', 'privateKey', 'wgHost']));
+            $copy['email'] = $name;
+            $state['clients'][$name] = $newAccount($copy, $state['clients'][$base]['inboundIds']);
+            $out[] = ['email' => $name, 'subId' => $state['clients'][$name]['client']['subId'], 'created' => true];
+        }
+        foreach ($removed as $e) {
+            unset($state['clients'][$e]);
+        }
+        mf_reply(true, ['accounts' => $out, 'removed' => $removed]);
         break;
     case $path === '/panel/api/clients/update':
         $email = (string) ($_GET['email'] ?? '');
+        if (is_file($stateFile . '.updatefail') && isset($body['expiryTime'])) {
+            mf_reply(false, null, 'inbound 2: node unreachable');
+            break;
+        }
         if (!isset($state['clients'][$email])) {
             mf_reply(false, null, 'client not found');
             break;

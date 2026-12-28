@@ -298,6 +298,9 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
             'accountLine' => '{n}. {email} · {status} · مصرف {used}',
             'appLine' => '📱 ورود به اپ: لینک اشتراک همین سرویس + نام کاربری {username}',
             'resendButton' => '📦 دریافت دوباره‌ی اطلاعات اتصال',
+            'headerAdded' => '➕ <b>اطلاعات اتصال کاربر جدید</b>
+سرویس شما حالا {count} کاربره است؛ هر کاربر با اطلاعات خودش وصل شود.',
+            'accountsRemoved' => 'ℹ️ سرویس شما با پلن جدید {count} کاربره شد. اتصال با {list} دیگر کار نمی‌کند.',
         ],
         // The delivery's blocks. Each is a template the admin edits from the bot
         // (sale scenario → 📝 delivery templates); values such as {username} arrive in
