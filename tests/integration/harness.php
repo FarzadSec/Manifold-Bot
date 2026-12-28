@@ -262,6 +262,51 @@ function mb_post_parallel(array $requests, int $staggerMs = 100): void
     curl_multi_close($multi);
 }
 
+/**
+ * Starts posting an update and gives it $settleMs (less if it is answered sooner);
+ * mb_post_finish() waits for the answer.
+ */
+function mb_post_start(array $update, string $path = '/index.php', ?string $secret = null, int $settleMs = 300): array
+{
+    $multi = curl_multi_init();
+    $update['update_id'] = ++$GLOBALS['mb']['update'] + random_int(0, 1000) * 100000;
+    $ch = curl_init('http://127.0.0.1:' . MB_PORT_BOT . $path . '?secret=' . urlencode($secret ?? mb_secret()));
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode($update, JSON_UNESCAPED_UNICODE),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 60,
+    ]);
+    curl_multi_add_handle($multi, $ch);
+    for ($until = microtime(true) + $settleMs / 1000; microtime(true) < $until;) {
+        curl_multi_exec($multi, $running);
+        if (!$running) {
+            break;
+        }
+        curl_multi_select($multi, 0.02);
+    }
+    return [$multi, $ch];
+}
+
+function mb_post_finish(array $pending): void
+{
+    [$multi, $ch] = $pending;
+    do {
+        $status = curl_multi_exec($multi, $running);
+        if ($running) {
+            curl_multi_select($multi, 0.2);
+        }
+    } while ($running && $status === CURLM_OK);
+    $body = (string) curl_multi_getcontent($ch);
+    if (curl_getinfo($ch, CURLINFO_HTTP_CODE) >= 500 || preg_match('/(Fatal error|Uncaught|Parse error|Warning:|Deprecated:)/', $body)) {
+        echo 'BOT ERROR: ' . substr($body, 0, 1500) . "\n";
+        $GLOBALS['mb']['fail']++;
+    }
+    curl_multi_remove_handle($multi, $ch);
+    curl_multi_close($multi);
+}
+
 /** Makes a reseller's own bot from vpnbot/Default the way admin.php does; returns its web path. */
 function mb_add_reseller_bot(int $owner, string $botUser, string $token, string $secret, array $setting = []): string
 {
