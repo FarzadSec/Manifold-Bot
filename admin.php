@@ -4955,7 +4955,8 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
         sendmessage($from_id, $textbotlang['common']['invalidUsername'], $backuser, 'html');
         return;
     }
-    $stmtDup = $pdo->prepare("SELECT 1 FROM invoice WHERE BINARY username = ? LIMIT 1");
+    // Manifold Bot: compared as the unique service name is (the column's collation, no case).
+    $stmtDup = $pdo->prepare("SELECT 1 FROM invoice WHERE username = ? LIMIT 1");
     $stmtDup->execute([$text]);
     if ($stmtDup->fetchColumn() !== false) {
         sendmessage($from_id, $textbotlang['Admin']['addorder']['usernameExists'], null, 'HTML');
@@ -4982,7 +4983,9 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
         return;
     }
     $DataUserOut = $ManagePanel->DataUser($user['Processing_value_tow'], $user['Processing_value_one']);
+    $madeOnPanel = false;
     if ($DataUserOut['status'] == "Unsuccessful") {
+        $madeOnPanel = true;
         $datetimestep = strtotime("+" . $info_product['Service_time'] . "days");
         if ($info_product['Service_time'] == 0) {
             $datetimestep = 0;
@@ -5035,6 +5038,15 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     $stmt->bindParam(':Status', $Status, PDO::PARAM_STR);
     $stmt->bindParam(':notifctions', $notifctions, PDO::PARAM_STR);
     $stmt->execute();
+    // Manifold Bot: the name was taken meanwhile; no panel account without its invoice, no config sent.
+    if ($stmt->rowCount() !== 1) {
+        if ($madeOnPanel) {
+            $ManagePanel->RemoveUser($user['Processing_value_tow'], $user['Processing_value_one']);
+        }
+        sendmessage($from_id, $textbotlang['Admin']['addorder']['usernameExists'], $keyboardadmin, 'HTML');
+        step('home', $from_id);
+        return;
+    }
     $output_config_link = $marzban_list_get['sublink'] == "onsublink" ? $DataUserOut['subscription_url'] : "";
     $config = "";
     if ($marzban_list_get['config'] == "onconfig" && is_array($DataUserOut['configs'])) {
