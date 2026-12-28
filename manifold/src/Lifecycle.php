@@ -8,6 +8,8 @@
 // the panel, every account through the driver, and from the customer's services. Its
 // invoice stays for the accounts, marked removeTime or removevolume. A renewal before
 // then cancels both. Clients made on the panel by hand have no invoice and are never seen.
+// Days count at the earliest from the first cron run with deletion on (since()), so a
+// service that ended before an update gets the whole sequence; the admin is told once.
 
 final class ManifoldLifecycle
 {
@@ -27,6 +29,95 @@ final class ManifoldLifecycle
     public static function days(): int
     {
         return max(1, ManifoldGrowth::int('del_days'));
+    }
+
+    /**
+     * When automatic deletion began on this bot: its first cron run with deletion on (0 before).
+     * A service that ended earlier counts its days from then, so an update brings no wave.
+     */
+    public static function since(): int
+    {
+        $since = function_exists('config_get') ? config_get('lifecycle', 'since') : null;
+        return is_numeric($since) ? (int) $since : 0;
+    }
+
+    /** Called by the cron before its pass: the first run with deletion on starts its clock. */
+    public static function begin(): void
+    {
+        global $pdo;
+        if (!self::deletes() || self::since() > 0) {
+            return;
+        }
+        $pdo->prepare("INSERT IGNORE INTO config (scope, name, value) VALUES ('lifecycle', 'since', ?)")->execute([(string) ManifoldClock::now()]);
+        config_all('lifecycle', true);
+    }
+
+    /**
+     * Once, when the cron has seen every live service since deletion began: tells the admin
+     * how many are in the deletion sequence, when the first go and how to switch it off.
+     */
+    public static function reportStart(): void
+    {
+        global $pdo, $adminnumber;
+        $since = self::since();
+        if (!self::deletes() || $since <= 0 || config_get('lifecycle', 'reported') !== null) {
+            return;
+        }
+        $live = implode(',', array_fill(0, count(self::LIVE), '?'));
+        $tests = self::testNames();
+        $st = $pdo->prepare("SELECT COUNT(*) FROM invoice WHERE Status IN ($live) AND name_product NOT IN (" . implode(',', array_fill(0, count($tests), '?')) . ")
+            AND (time_cron IS NULL OR time_cron = '' OR CAST(time_cron AS UNSIGNED) < ?)");
+        $st->execute(array_merge(self::LIVE, $tests, [$since]));
+        if ((int) $st->fetchColumn() > 0) {
+            return;
+        }
+        $claim = $pdo->prepare("INSERT IGNORE INTO config (scope, name, value) VALUES ('lifecycle', 'reported', ?)");
+        $claim->execute([(string) ManifoldClock::now()]);
+        config_all('lifecycle', true);
+        if ($claim->rowCount() !== 1) {
+            return;
+        }
+        // Services the pass found ended and still held (no JOIN: older tables may differ in collation).
+        $rows = $pdo->prepare("SELECT id_invoice, id_user, ended_at FROM manifold_reminder WHERE kind = 'service' AND ended_at > 0 AND removed_at = 0 AND updated_at >= ?");
+        $rows->execute([$since]);
+        $status = $pdo->prepare("SELECT COUNT(*) FROM invoice WHERE id_invoice = ? AND Status IN ($live)");
+        $count = 0;
+        $muted = 0;
+        $first = PHP_INT_MAX;
+        foreach ($rows->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $status->execute(array_merge([$row['id_invoice']], self::LIVE));
+            if ((int) $status->fetchColumn() === 0) {
+                continue;
+            }
+            $count++;
+            $user = select('user', 'status_cron', 'id', $row['id_user'], 'select');
+            $muted += is_array($user) && intval($user['status_cron'] ?? 1) === 0 ? 1 : 0;
+            $first = min($first, max((int) $row['ended_at'], $since));
+        }
+        if ($count === 0) {
+            return;
+        }
+        if (!function_exists('jdate') && is_file(dirname(__DIR__, 2) . '/jdf.php')) {
+            require_once dirname(__DIR__, 2) . '/jdf.php';
+        }
+        $at = $first + self::days() * 86400;
+        $text = ManifoldGrowth::t('delStartReport', [
+            '{count}' => (string) $count,
+            '{warn}' => (string) (self::days() - 1),
+            '{days}' => (string) self::days(),
+            '{date}' => function_exists('jdate') ? jdate('Y/m/d H:i', $at) : date('Y-m-d H:i', $at),
+            '{muted}' => $muted > 0 ? ManifoldGrowth::t('delStartMuted', ['{muted}' => (string) $muted]) : '',
+            '{path}' => ManifoldGrowth::t('adminBtn') . ' ← ' . ManifoldGrowth::t('page_rem') . ' ← «' . ManifoldGrowth::t('f_del_on') . '»',
+        ]);
+        if (!empty($adminnumber)) {
+            telegram('sendmessage', [
+                'chat_id' => $adminnumber,
+                'text' => $text,
+                'parse_mode' => 'HTML',
+                'reply_markup' => json_encode(['inline_keyboard' => [[['text' => ManifoldGrowth::t('btnDelSetting'), 'callback_data' => 'mg:p:rem']]]], JSON_UNESCAPED_UNICODE),
+            ]);
+        }
+        self::report($text);
     }
 
     /** The names a test account's invoice carries, in every language of the bot. */
@@ -127,7 +218,7 @@ final class ManifoldLifecycle
             return false;
         }
         $now = ManifoldClock::now();
-        $endedAt = (int) $state['ended_at'];
+        $endedAt = max((int) $state['ended_at'], self::since());
         $days = self::days();
         if ($now < $endedAt + ($days - 1) * 86400) {
             return false;

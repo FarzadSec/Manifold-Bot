@@ -28,6 +28,9 @@ return [
             'endDeleteNote' => "\n\n🗓 If it is not renewed within {days} days of the end, it is deleted completely.",
             'delReport' => "🗑 <b>Unrenewed service deleted</b>\n\nService: <code>{service}</code>\nUser: <code>{user}</code>\nPanel: {panel}",
             'delFailReport' => "⚠️ <b>Automatic deletion failed</b>\n\nService: <code>{service}</code>\nPanel: {panel}\nError: <code>{error}</code>\n\nThe next cron run tries again; the customer keeps the service until then.",
+            'delStartReport' => "🗑 <b>Automatic deletion of unrenewed services is on</b>\n\n<b>{count}</b> services the bot sold have ended and were not renewed. Their time counts from this update: the end message, the deletion warning {warn} day(s) later, and complete deletion from the panel {days} days later unless renewed.\n\n🗓 First deletions from about: <b>{date}</b>{muted}\n\nTo switch it off: {path}",
+            'delStartMuted' => "\n🔕 {muted} of them belong to customers whose messages you turned off: they get no message but are deleted on schedule.",
+            'btnDelSetting' => '⚙️ Automatic deletion settings',
 
             'codeLine' => "🎁 Your personal discount code: <code>{code}</code>\n<b>{pct}%</b> off, for you only, until <b>{until}</b>",
             'codeNotYours' => '⛔️ This discount code is personal and not for your account.',

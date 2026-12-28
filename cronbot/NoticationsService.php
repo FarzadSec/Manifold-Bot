@@ -240,7 +240,10 @@ class ServiceMonitor
 }
 
 // Execute the volume monitoring
+// Manifold Bot: automatic deletion counts from its first run; the admin hears of it after the first pass.
+ManifoldLifecycle::begin();
 $volumeMonitor = new ServiceMonitor();
 $volumeMonitor->RunNotifactions();
+ManifoldLifecycle::reportStart();
 // Manifold Bot: "come back" messages after a deletion.
 ManifoldRetention::winback();
