@@ -127,4 +127,42 @@ foreach ($calls as $call) {
 $tested = array_values($tested);
 mb_check("a reseller's test account comes with its page", $testUrl !== '' && count($tested) === 1 && $tested[0]['web_app']['url'] === $testUrl, $testUrl . ' ' . json_encode($calls, JSON_UNESCAPED_UNICODE));
 
+// 7. An update copies vpnbot/update over every reseller bot (install.sh, the reseller's own update
+// button): the updated bot still shows the page, in its service view and after a delivery.
+mb_sh('cd ' . escapeshellarg(mb_run() . '/vpnbot/update') . ' && find . -mindepth 1 -maxdepth 1 ! -name config.php ! -name product.json ! -name product_name.json ! -name data -exec cp -a {} '
+    . escapeshellarg($dir . '/') . ' \\;');
+mb_check('the reseller bot now runs the update copy', file_get_contents($dir . '/index.php') === file_get_contents(mb_run() . '/vpnbot/update/index.php'));
+$calls = mb_post_update(['callback_query' => [
+    'id' => (string) random_int(1, PHP_INT_MAX),
+    'from' => mb_from($customer),
+    'message' => ['message_id' => 57, 'chat' => ['id' => $customer, 'type' => 'private'], 'date' => time(), 'text' => 'x'],
+    'chat_instance' => '1',
+    'data' => 'product_' . $sold['id_invoice'],
+]], '/vpnbot/' . $owner . $botUser . '/index.php', $secret);
+$resold = [];
+foreach ($calls as $call) {
+    if ($call['token'] === $token && (string) ($call['params']['chat_id'] ?? '') === (string) $customer) {
+        $resold = array_merge($resold, array_filter(mb_markup_buttons($call), fn($b) => isset($b['web_app'])));
+    }
+}
+$resold = array_values($resold);
+mb_check("an updated reseller bot's service view opens the page", count($resold) === 1 && $resold[0]['web_app']['url'] === $soldUrl, json_encode($calls, JSON_UNESCAPED_UNICODE));
+$tester2 = 4103;
+$resellerCall(['message' => ['message_id' => 2, 'from' => mb_from($tester2), 'chat' => ['id' => $tester2, 'type' => 'private'], 'date' => time(), 'text' => '/start']]);
+mb_q('UPDATE user SET limit_usertest = 1 WHERE id = ?', [$tester2]);
+$calls = $resellerCall(['callback_query' => [
+    'id' => (string) random_int(1, PHP_INT_MAX),
+    'from' => mb_from($tester2),
+    'message' => ['message_id' => 58, 'chat' => ['id' => $tester2, 'type' => 'private'], 'date' => time(), 'text' => 'x'],
+    'chat_instance' => '1',
+    'data' => 'locationtest_' . mb_one('SELECT code_panel FROM marzban_panel LIMIT 1'),
+]]);
+$tested = [];
+foreach ($calls as $call) {
+    if ($call['token'] === $token && (string) ($call['params']['chat_id'] ?? '') === (string) $tester2) {
+        $tested = array_merge($tested, array_filter(mb_markup_buttons($call), fn($b) => isset($b['web_app'])));
+    }
+}
+mb_check("an updated reseller bot's test account comes with its page", count($tested) === 1, json_encode($calls, JSON_UNESCAPED_UNICODE));
+
 mb_done();

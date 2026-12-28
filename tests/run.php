@@ -241,5 +241,15 @@ foreach (['fa', 'en'] as $l) {
     check("tls texts $l", array_diff(['ask', 'btnTrust', 'trusted', 'stale', 'pinnedFirst', 'keptName', 'refusedNew', 'refusedChanged', 'refusedShort'], array_keys($texts)), []);
 }
 
+// --- reseller bots: an update copies vpnbot/update over every reseller bot ---------------------
+// so each Manifold Bot hook of the template new bots are made from must be in the update too.
+$hooks = function (string $file): array {
+    preg_match_all('~// Manifold Bot:.*\n\s*(.+)~', (string) file_get_contents($file), $m);
+    return array_count_values(array_map('trim', $m[1]));
+};
+$updated = $hooks(__DIR__ . '/../vpnbot/update/index.php');
+$missing = array_filter($hooks(__DIR__ . '/../vpnbot/Default/index.php'), fn($n, $line) => ($updated[$line] ?? 0) < $n, ARRAY_FILTER_USE_BOTH);
+check('reseller bots keep their Manifold hooks after an update', array_keys($missing), []);
+
 echo $failures === 0 ? "ok: $count checks\n" : "$failures of $count checks failed\n";
 exit($failures === 0 ? 0 : 1);
