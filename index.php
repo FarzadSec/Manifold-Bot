@@ -3431,7 +3431,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     if ($video) {
         sendvideo($departeman['idsupport'], $videoid, null);
     }
-    $textsuppoer = sprintf($textbotlang['Admin']['reportgroup']['supportMessage'], $from_id, $from_id, $timejalali, $username, $departeman['name_departman'], $text, $caption);
+    $textsuppoer = sprintf($textbotlang['Admin']['reportgroup']['supportMessage'], $from_id, $from_id, $timejalali, $username, $departeman['name_departman'], tgHtml($text), tgHtml($caption));
     $Response = json_encode([
         'inline_keyboard' => [
             [
@@ -3467,7 +3467,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $time = date('Y/m/d H:i:s');
     update("support_message", "status", "Answered", "Tracking", $user['Processing_value']);
     update("support_message", "result", $text, "Tracking", $user['Processing_value']);
-    $textSendAdminToUser = sprintf($textbotlang['users']['support']['messageFromAdmin'], $text);
+    $textSendAdminToUser = sprintf($textbotlang['users']['support']['messageFromAdmin'], tgHtml($text));
     $Response = json_encode([
         'inline_keyboard' => [
             [
@@ -3508,7 +3508,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $stmt->bindParam(':time', $time);
     $stmt->bindParam(':status', $status);
     $stmt->execute();
-    $textsuppoer = sprintf($textbotlang['Admin']['reportgroup']['supportMessage2'], $from_id, $from_id, $timejalali, $username, $trakingdetail['name_departman'], $text);
+    $textsuppoer = sprintf($textbotlang['Admin']['reportgroup']['supportMessage2'], $from_id, $from_id, $timejalali, $username, $trakingdetail['name_departman'], tgHtml($text));
     $Response = json_encode([
         'inline_keyboard' => [
             [
@@ -5831,7 +5831,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $service_order = $payment_order['service'];
     $service_value = $service_order ? json_decode($service_order['value'], true) : [];
     if ($get_invoice) {
-        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentService'], $get_invoice['username'], $get_invoice['name_product'], $get_invoice['Volume'], $get_invoice['Service_time'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, $caption, $text);
+        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentService'], $get_invoice['username'], $get_invoice['name_product'], $get_invoice['Volume'], $get_invoice['Service_time'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, tgHtml($caption), tgHtml($text));
     } elseif ($service_order && $service_order['type'] == "extend_user") {
         $usernamepanel = $service_order['username'];
         $service_other = $service_value;
@@ -5872,18 +5872,18 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
                 ]
             ]
         ]);
-        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentRenew'], $usernamepanel, $prodcut['name_product'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, $caption, $text);
+        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentRenew'], $usernamepanel, $prodcut['name_product'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, tgHtml($caption), tgHtml($text));
     } elseif ($service_order && $service_order['type'] == "extra_user") {
         $usernamepanel = $service_order['username'];
         $volumes = $service_value['volume_value'];
-        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentExtraVolume'], $usernamepanel, $volumes, $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, $caption, $text);
+        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentExtraVolume'], $usernamepanel, $volumes, $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, tgHtml($caption), tgHtml($text));
     } elseif ($service_order && $service_order['type'] == "extra_time_user") {
         $usernamepanel = $service_order['username'];
         $time = $service_value['day'];
-        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentExtraTime'], $usernamepanel, $time, $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, $caption, $text);
+        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentExtraTime'], $usernamepanel, $time, $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, tgHtml($caption), tgHtml($text));
     } else {
 
-        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentBalance'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, $caption, $text);
+        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentBalance'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, tgHtml($caption), tgHtml($text));
     }
     foreach ($admin_ids as $id_admin) {
         $adminrulecheck = select("admin", "*", "id_admin", $id_admin, "select");
@@ -6009,14 +6009,14 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
             telegram('senddocument', [
                 'chat_id' => $id_admin,
                 'document' => $fileid,
-                'caption' => $caption,
+                'caption' => tgHtml($caption),
                 'parse_mode' => "HTML",
             ]);
         } else {
             telegram('sendphoto', [
                 'chat_id' => $id_admin,
                 'photo' => $photoid,
-                'caption' => $caption,
+                'caption' => tgHtml($caption),
                 'parse_mode' => "HTML",
             ]);
         }
@@ -6075,7 +6075,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         ':id_user' => $from_id,
         ':code' => $text,
     ]);
-    $text_report = sprintf($textbotlang['users']['Discount']['giftcodeused'], $username, $from_id, $text);
+    $text_report = sprintf($textbotlang['users']['Discount']['giftcodeused'], $username, $from_id, tgHtml($text));
     if (strlen($setting['Channel_Report']) > 0) {
         telegram('sendmessage', [
             'chat_id' => $setting['Channel_Report'],
@@ -6356,11 +6356,11 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         if ($adminrulecheck['rule'] == "Seller")
             continue;
         if ($text) {
-            $textsendadmin = sprintf($textbotlang['Admin']['messageBulk']['userMessage'], $from_id, $username, $caption . $text);
+            $textsendadmin = sprintf($textbotlang['Admin']['messageBulk']['userMessage'], $from_id, $username, tgHtml($caption . $text));
             sendmessage($id_admin, $textsendadmin, $Response, 'HTML');
         }
         if ($photo) {
-            $textsendadmin = sprintf($textbotlang['Admin']['messageBulk']['userResponse'], $from_id, $username, $caption);
+            $textsendadmin = sprintf($textbotlang['Admin']['messageBulk']['userResponse'], $from_id, $username, tgHtml($caption));
             telegram('sendphoto', [
                 'chat_id' => $id_admin,
                 'photo' => $photoid,
@@ -6482,7 +6482,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     if (!$requestAgentInserted) {
         throw new RuntimeException('Failed to persist agent request description.');
     }
-    $textrequestagent = sprintf($textbotlang['users']['agent']['agentRequest'], $from_id, $username, $first_name, $text);
+    $textrequestagent = sprintf($textbotlang['users']['agent']['agentRequest'], $from_id, $username, $first_name, tgHtml($text));
     $keyboardmanage = json_encode([
         'inline_keyboard' => [
             [['text' => $textbotlang['users']['agent']['acceptrequest'], 'callback_data' => "addagentrequest_" . $from_id], ['text' => $textbotlang['users']['agent']['rejectrequest'], 'callback_data' => "rejectrequesta_" . $from_id]],
@@ -6839,7 +6839,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     sendmessage($from_id, $textbotlang['users']['note']['changednote'], $backinfoss, "html");
     step("home", $from_id);
     $timejalali = jdate('Y/m/d H:i:s');
-    $textreport = sprintf($textbotlang['Admin']['reportgroup']['noteChanged'], $invoice['username'], $invoice['note'], $text, $timejalali);
+    $textreport = sprintf($textbotlang['Admin']['reportgroup']['noteChanged'], $invoice['username'], tgHtml($invoice['note']), tgHtml($text), $timejalali);
     if (strlen($setting['Channel_Report']) > 0) {
         telegram('sendmessage', [
             'chat_id' => $setting['Channel_Report'],

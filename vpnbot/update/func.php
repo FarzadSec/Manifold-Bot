@@ -35,7 +35,7 @@ function DirectPaymentbot($order_id, $image = 'images.jpg')
 🛒 کد پیگیری پرداخت: {$Payment_report['id_order']}
 ⚜️ نام کاربری: @{$Balance_id['username']}
 💸 مبلغ پرداختی: $format_price_cart تومان
-✍️ توضیحات : {$Payment_report['dec_not_confirmed']}";
+✍️ توضیحات : " . tgHtml($Payment_report['dec_not_confirmed']);
         Editmessagetext($from_id, $message_id, $textconfrom, $Confirm_pay);
     }
     sendmessage($Payment_report['id_user'], "💎 کاربر گرامی مبلغ {$Payment_report['price']} تومان به کیف پول شما واریز گردید با تشکراز پرداخت شما.

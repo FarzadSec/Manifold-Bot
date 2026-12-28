@@ -245,13 +245,18 @@ function telegram($method, $datas = [], $token = null, $allowEmojiFallback = tru
             $retry = telegram($method, stripCustomEmojiPayload($premiumEmojiPayload), $token, false);
             $emojiRejected = stripos($description, 'emoji') !== false
                 || stripos($description, 'entit') !== false;
-            if ($emojiRejected && (!isset($retry['ok']) || $retry['ok'])) {
+            if ($emojiRejected && (!isset($retry['ok']) || $retry['ok']) && empty($retry['manifold_plain'])) {
                 customEmojiBlocked($token, true);
             }
             return $retry;
         }
         if (!$silent) {
             error_log(json_encode($decodedResponse));
+        }
+        // Manifold Bot: HTML Telegram cannot parse goes again as plain text, not lost (P1-02).
+        if (ManifoldTelegramHtml::isParseError($decodedResponse) && ($plain = ManifoldTelegramHtml::plainRetry($datas)) !== null) {
+            $retry = telegram($method, $plain, $token, false);
+            return is_array($retry) ? $retry + ['manifold_plain' => true] : $retry;
         }
     }
 
@@ -296,7 +301,8 @@ function sendmessage($chat_id,$text,$keyboard,$parse_mode,$bot_token = null){
     if (isTelegramChatIdEmpty($chat_id)) {
         return ['ok' => false];
     }
-    $chunks = splitTelegramText($text);
+    // Manifold Bot: HTML is cut without breaking its tags (P1-02).
+    $chunks = strtolower((string) $parse_mode) === 'html' ? ManifoldTelegramHtml::split((string) $text) : splitTelegramText($text);
     $result = ['ok' => false];
     foreach ($chunks as $index => $chunk) {
         $result = telegram('sendmessage', [
