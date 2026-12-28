@@ -162,6 +162,15 @@ switch (true) {
         break;
     case $path === '/panel/api/clients/del':
         $email = (string) ($_GET['email'] ?? '');
+        if (is_file($stateFile . '.delfail')) {
+            mf_reply(false, null, 'something went wrong (inbound 2: wg set failed)');
+            break;
+        }
+        if (!isset($state['clients'][$email])) {
+            // As the panel answers: the deletion is a no-op, reported as an error.
+            mf_reply(false, null, "something went wrong (client \"$email\" not found in any inbound or client record)");
+            break;
+        }
         unset($state['clients'][$email]);
         mf_reply(true, null, 'deleted');
         break;

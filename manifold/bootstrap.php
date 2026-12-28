@@ -2,6 +2,7 @@
 // Manifold Bot: loads the Manifold integration. Required from panels/bootstrap.php,
 // so it is available wherever the panel drivers are.
 
+require_once __DIR__ . '/src/Clock.php';
 require_once __DIR__ . '/src/Profile.php';
 require_once __DIR__ . '/src/Bundle.php';
 require_once __DIR__ . '/src/Links.php';
@@ -9,6 +10,7 @@ require_once __DIR__ . '/src/Templates.php';
 require_once __DIR__ . '/src/Delivery.php';
 require_once __DIR__ . '/src/Growth.php';
 require_once __DIR__ . '/src/Retention.php';
+require_once __DIR__ . '/src/Lifecycle.php';
 require_once __DIR__ . '/src/Audience.php';
 require_once __DIR__ . '/src/PersonalCode.php';
 require_once __DIR__ . '/src/Referral.php';

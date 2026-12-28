@@ -3,6 +3,14 @@
 // manifold/lang/en.php under manifold.growth.
 
 return [
+    'textbot' => [
+        'mfDeleteSoon' => "⚠️ <b>Your service will be deleted tomorrow</b>\n\nService <code>{service}</code> has ended and has not been renewed.\nIf you do not renew it within 24 hours, it is deleted completely, and after that you need to buy a new service to continue.",
+    ],
+    'bottext' => [
+        'items' => [
+            9001 => ['label' => 'Message: deletion warning for an unrenewed service', 'key' => 'textbot.mfDeleteSoon'],
+        ],
+    ],
     'keyboard' => [
         'mgCenter' => '🚀 Growth centre',
     ],
@@ -17,6 +25,9 @@ return [
             'winback' => "👋 Hello {name}\n\nYou have had no active service for a while and we miss you.\nWhenever you like, get back online in under a minute with the button below.",
             'btnRenew' => '♻️ Renew this service',
             'btnBuyNew' => '🛒 Buy a new service',
+            'endDeleteNote' => "\n\n🗓 If it is not renewed within {days} days of the end, it is deleted completely.",
+            'delReport' => "🗑 <b>Unrenewed service deleted</b>\n\nService: <code>{service}</code>\nUser: <code>{user}</code>\nPanel: {panel}",
+            'delFailReport' => "⚠️ <b>Automatic deletion failed</b>\n\nService: <code>{service}</code>\nPanel: {panel}\nError: <code>{error}</code>\n\nThe next cron run tries again; the customer keeps the service until then.",
 
             'codeLine' => "🎁 Your personal discount code: <code>{code}</code>\n<b>{pct}%</b> off, for you only, until <b>{until}</b>",
             'codeNotYours' => '⛔️ This discount code is personal and not for your account.',
@@ -39,15 +50,19 @@ return [
             'page_outage' => '🛠 Automatic outage compensation',
 
             'f_rem_on' => 'Multi-step reminders',
-            'h_rem_on' => 'Reminds in several steps instead of one warning.',
+            'h_rem_on' => 'The main warning (the time and volume cron values in the cron settings) always goes once. This adds the extra reminders below, the end-of-service message and the "not connected yet" help.',
             'f_rem_volume' => 'Data reminders (GB)',
-            'h_rem_volume' => 'Comma separated. Example: <code>3,1,0.5</code>.',
+            'h_rem_volume' => 'Extra reminders besides the main volume warning. Comma separated. Example: <code>1,0.5</code>.',
             'f_rem_days' => 'Time reminders (days)',
-            'h_rem_days' => 'Comma separated. Example: <code>3,1,0.25</code> (0.25 = six hours).',
+            'h_rem_days' => 'Extra reminders besides the main time warning. Comma separated. Example: <code>1,0.25</code> (0.25 = six hours).',
             'f_end_on' => 'End-of-service message with renew button',
             'h_end_on' => 'Sent the moment data or time runs out.',
             'f_end_again' => 'Reminder after the end (hours)',
-            'h_end_again' => 'Hours after the end, while not renewed. Example: <code>24,72</code>. Empty = none.',
+            'h_end_again' => 'Hours after the end, while not renewed. Example: <code>24,72</code>. Empty = none. With automatic deletion on, only those before the deletion warning are sent.',
+            'f_del_on' => 'Delete services that were not renewed',
+            'h_del_on' => 'Only services the bot (or a reseller bot) sold; clients made by hand on the panel and test accounts are never touched. The customer is warned one day before. When on, the bot\'s own delete crons step aside.',
+            'f_del_days' => 'Delete this many days after the end',
+            'h_del_days' => 'Days after the time or volume ran out before an unrenewed service is deleted from the panel and from the customer\'s services. The warning goes a day earlier. At least 1.',
             'f_del_buy' => 'Buy button on the deletion message',
             'h_del_buy' => 'The "service deleted" message carries a buy button.',
             'f_winback_days' => 'Win-back after deletion (days)',

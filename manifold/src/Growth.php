@@ -11,12 +11,14 @@ final class ManifoldGrowth
     /** Every setting with its default. Lists are comma separated numbers. */
     public const DEFAULTS = [
         // Reminders and the end of a service.
-        'rem_on' => '1',            // the reminder engine below replaces the single warnings
-        'rem_volume' => '2,0.5',    // GB left at which a customer is reminded
-        'rem_days' => '3,1,0.25',   // days left (0.25 = six hours) at which a customer is reminded
+        'rem_on' => '1',            // extra reminders, end message and "never connected" help
+        'rem_volume' => '2,0.5',    // GB left: reminders besides the main warning (setting volumewarn)
+        'rem_days' => '1,0.25',     // days left (0.25 = six hours), besides the main warning (setting daywarn)
         'end_on' => '1',            // a message with a renew button when a service runs out
         'end_again' => '24',        // hours after it ran out, while it is still there: reminded again
         'del_buy' => '1',           // the "deleted" message carries a buy button
+        'del_on' => '1',            // services the bot sold, ended and not renewed, are deleted (ManifoldLifecycle)
+        'del_days' => '3',          // days after the end; the customer is warned one day before
         'winback_days' => '3,10',   // days after a deletion: "come back" messages
         'winback_pct' => '0',       // personal discount (percent) in those messages, 0 = none
         'winback_hours' => '72',    // how long that code is valid
