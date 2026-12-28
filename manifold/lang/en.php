@@ -179,6 +179,7 @@ If every service was found, press the button below.',
         // Refusals of the security checks (P1-01, P2-03).
         'security' => [
             'ticketNotYours' => '⛔️ This message is not for you. Only the support of this department or its sender can answer it.',
+            'roleTooLow' => '⛔️ Only an administrator or a Seller admin can do this.',
         ],
         'delivery' => [
             'header' => '✅ <b>Your service is ready</b>',

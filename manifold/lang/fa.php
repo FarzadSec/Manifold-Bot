@@ -273,6 +273,7 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
         // Refusals of the security checks (P1-01, P2-03).
         'security' => [
             'ticketNotYours' => '⛔️ این پیام برای شما نیست. فقط پشتیبانِ همین بخش یا فرستنده‌ی پیام می‌تواند به آن جواب دهد.',
+            'roleTooLow' => '⛔️ این کار فقط از مدیر کل یا ادمینِ فروش برمی‌آید.',
         ],
         'delivery' => [
             'header' => '✅ <b>سرویس شما آماده است</b>',

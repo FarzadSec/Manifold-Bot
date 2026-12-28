@@ -109,6 +109,19 @@ if ($adminrulecheck['rule'] != "administrator") {
     if (!$isLimitedRoleAllowed) {
         return;
     }
+    // Manifold Bot: free time and volume, taking a service off the panel and deleting its
+    // invoice also need the Seller role, as a refund does (P2-03).
+    $needsSeller = preg_match('/(extendadmin_|confirmserivceadmin-|removeservice-|removefull-|confirmremovefulls-)/', $datain)
+        || ($datain == "" && (in_array($user['step'], ["gettimecustomvolomforextendadmin", "getvolumecustomuserforextendadmin"], true) || str_starts_with($text, "/extend ")));
+    if ($needsSeller && $adminrulecheck['rule'] != "Seller") {
+        if ($callback_query_id) {
+            telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $textbotlang['manifold']['security']['roleTooLow'], 'show_alert' => true]);
+        } else {
+            sendmessage($from_id, $textbotlang['manifold']['security']['roleTooLow'], $keyboardadmin, 'HTML');
+            step('home', $from_id);
+        }
+        return;
+    }
 }
 // Manifold Bot: the Manifold settings pages handle their own buttons and steps.
 if ((include __DIR__ . '/manifold/admin.php') === true) {
@@ -7532,7 +7545,7 @@ elseif ($text == $textbotlang['keyboard']['hidePanelForUser'] && $adminrulecheck
     sendmessage($from_id, $textbotlang['Admin']['Product']['updated'], $shopkeyboard, 'HTML');
     step('home', $from_id);
 } elseif (preg_match('/extendadmin_(\w+)/', $datain, $dataget) || strpos($text, "/extend ") !== false) {
-    if ($text[0] == "/") {
+    if (str_starts_with($text, "/")) {
         $usernameconfig = explode(" ", $text)[1];
         $id_invoice = select("invoice", "id_invoice", "username", $usernameconfig, 'select');
         if ($id_invoice == false) {
