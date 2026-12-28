@@ -126,6 +126,7 @@ function mb_setup(array $configExtra = []): void
     @unlink(mb_tg_log() . '.counter');
     @unlink(mb_mf_state());
     @unlink(mb_mf_state() . '.down');
+    @unlink(mb_mf_state() . '.slow');
     @unlink($run . '/error_log');
     @unlink($run . '/cronbot/error_log');
 
@@ -217,6 +218,102 @@ function mb_post_update(array $update, string $path = '/index.php', ?string $sec
         $GLOBALS['mb']['fail']++;
     }
     return mb_calls_since($offset);
+}
+
+/**
+ * Posts several updates at once (each [update, path, secret]) and waits for all of them. They
+ * start $staggerMs apart: a built-in server worker takes every connection waiting when it is idle.
+ */
+function mb_post_parallel(array $requests, int $staggerMs = 100): void
+{
+    $multi = curl_multi_init();
+    $handles = [];
+    foreach ($requests as [$update, $path, $secret]) {
+        $update['update_id'] = ++$GLOBALS['mb']['update'] + random_int(0, 1000) * 100000;
+        $ch = curl_init('http://127.0.0.1:' . MB_PORT_BOT . $path . '?secret=' . urlencode($secret ?? mb_secret()));
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode($update, JSON_UNESCAPED_UNICODE),
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 60,
+        ]);
+        curl_multi_add_handle($multi, $ch);
+        $handles[] = $ch;
+        for ($until = microtime(true) + $staggerMs / 1000; microtime(true) < $until;) {
+            curl_multi_exec($multi, $running);
+            curl_multi_select($multi, 0.02);
+        }
+    }
+    do {
+        $status = curl_multi_exec($multi, $running);
+        if ($running) {
+            curl_multi_select($multi, 0.2);
+        }
+    } while ($running && $status === CURLM_OK);
+    foreach ($handles as $ch) {
+        $body = (string) curl_multi_getcontent($ch);
+        if (curl_getinfo($ch, CURLINFO_HTTP_CODE) >= 500 || preg_match('/(Fatal error|Uncaught|Parse error|Warning:|Deprecated:)/', $body)) {
+            echo 'BOT ERROR: ' . substr($body, 0, 1500) . "\n";
+            $GLOBALS['mb']['fail']++;
+        }
+        curl_multi_remove_handle($multi, $ch);
+    }
+    curl_multi_close($multi);
+}
+
+/** Makes a reseller's own bot from vpnbot/Default the way admin.php does; returns its web path. */
+function mb_add_reseller_bot(int $owner, string $botUser, string $token, string $secret, array $setting = []): string
+{
+    if (!mb_one('SELECT id FROM user WHERE id = ?', [$owner])) {
+        mb_text($owner, '/start');
+    }
+    $dir = mb_run() . '/vpnbot/' . $owner . $botUser;
+    mb_sh('rm -rf ' . escapeshellarg($dir) . ' && cp -a ' . escapeshellarg(mb_run() . '/vpnbot/Default') . ' ' . escapeshellarg($dir));
+    file_put_contents($dir . '/config.php', str_replace('BotTokenNew', $token, file_get_contents($dir . '/config.php')));
+    file_put_contents($dir . '/product.json', '{}');
+    file_put_contents($dir . '/product_name.json', '{}');
+    mb_q('INSERT INTO botsaz (id_user, bot_token, admin_ids, username, time, setting, hide_panel, webhook_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+        (string) $owner, $token, json_encode([(string) $owner]), $botUser, (string) time(),
+        json_encode($setting + ['minpricetime' => 4000, 'pricetime' => 4000, 'minpricevolume' => 4000, 'pricevolume' => 4000, 'support_username' => '@support', 'Channel_Report' => 0, 'show_product' => true]),
+        '{}', $secret,
+    ]);
+    return '/vpnbot/' . $owner . $botUser . '/index.php';
+}
+
+/** A reseller bot customer's wallet, kept by the reseller bot in data/<id>/<id>.json. */
+function mb_reseller_wallet(string $botPath, int $uid, ?int $set = null): ?int
+{
+    $file = mb_run() . dirname($botPath) . "/data/$uid/$uid.json";
+    if ($set !== null) {
+        @mkdir(dirname($file), 0777, true);
+        file_put_contents($file, json_encode(['Balance' => $set]));
+    }
+    clearstatcache();
+    $data = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+    return isset($data['Balance']) ? (int) $data['Balance'] : null;
+}
+
+function mb_update_text(int $uid, string $text): array
+{
+    return ['message' => [
+        'message_id' => random_int(1, 900000),
+        'from' => mb_from($uid),
+        'chat' => ['id' => $uid, 'type' => 'private', 'first_name' => 'Test' . $uid],
+        'date' => time(),
+        'text' => $text,
+    ]];
+}
+
+function mb_update_cb(int $uid, string $data, int $messageId = 777): array
+{
+    return ['callback_query' => [
+        'id' => (string) random_int(1, PHP_INT_MAX),
+        'from' => mb_from($uid),
+        'message' => ['message_id' => $messageId, 'chat' => ['id' => $uid, 'type' => 'private'], 'date' => time(), 'text' => 'x'],
+        'chat_instance' => '1',
+        'data' => $data,
+    ]];
 }
 
 /** @return array<int, array> every button of one call's reply_markup, reply and inline */
@@ -462,6 +559,12 @@ function mb_mf_client(string $email): ?array
 {
     $state = json_decode((string) @file_get_contents(mb_mf_state()), true);
     return $state['clients'][$email] ?? null;
+}
+
+/** Makes every call to the fake panel take $ms milliseconds (0: as fast as it can). */
+function mb_mf_slow(int $ms): void
+{
+    $ms > 0 ? file_put_contents(mb_mf_state() . '.slow', (string) $ms) : @unlink(mb_mf_state() . '.slow');
 }
 
 /** Puts the fake panel down (true) or back up (false). */

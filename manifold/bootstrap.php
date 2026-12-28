@@ -20,3 +20,4 @@ require_once __DIR__ . '/src/Gateways.php';
 require_once __DIR__ . '/src/Iranpay1.php';
 require_once __DIR__ . '/src/Business.php';
 require_once __DIR__ . '/src/WebhookGuard.php';
+require_once __DIR__ . '/src/AgentWallet.php';

@@ -26,6 +26,11 @@ if ($auth !== 'Bearer test-token') {
     return;
 }
 
+// A file <state>.slow holding milliseconds makes every call that slow, outside the state lock.
+if (is_file($stateFile . '.slow')) {
+    usleep(1000 * (int) file_get_contents($stateFile . '.slow'));
+}
+
 $fp = fopen($stateFile, 'c+');
 flock($fp, LOCK_EX);
 $state = json_decode((string) stream_get_contents($fp), true);
