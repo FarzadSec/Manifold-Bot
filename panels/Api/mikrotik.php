@@ -1,4 +1,5 @@
 <?php
+// Manifold Bot: service names are encoded where they go into an address (P1-06).
 
 
 function login_mikrotik($url,$username,$password){
@@ -85,7 +86,7 @@ function GetUsermikrotik($name_panel,$username){
     $panel = select("marzban_panel","*","name_panel",$name_panel,"select");
     $curl = curl_init();
     curl_setopt_array($curl, array(
-      CURLOPT_URL => $panel['url_panel'].'/rest/user-manager/user?name='.$username,
+      CURLOPT_URL => $panel['url_panel'].'/rest/user-manager/user?name='.rawurlencode($username),
       CURLOPT_RETURNTRANSFER => true,
       CURLOPT_USERPWD => $panel['username_panel'] . ":" . $panel['password_panel'],
       CURLOPT_ENCODING => '',
@@ -99,7 +100,7 @@ function GetUsermikrotik($name_panel,$username){
     )
 ));
 
-$response = ManifoldTls::exec($curl, $panel['url_panel'].'/rest/user-manager/user?name='.$username, ['Content-Type: application/json']);
+$response = ManifoldTls::exec($curl, $panel['url_panel'].'/rest/user-manager/user?name='.rawurlencode($username), ['Content-Type: application/json']);
 if($response === false)return array("error" => 404);
 $response = json_decode($response,true);
 return $response;

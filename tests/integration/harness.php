@@ -448,7 +448,7 @@ function mb_cron(string $job): array
 function mb_php(string $code, string $botPath = ''): string
 {
     $load = $botPath === ''
-        ? "chdir(" . var_export(mb_run(), true) . ");\nrequire_once 'config.php';\nrequire_once 'botapi.php';\nrequire_once 'function.php';\n"
+        ? "chdir(" . var_export(mb_run(), true) . ");\nrequire_once 'config.php';\nrequire_once 'botapi.php';\nrequire_once 'function.php';\nrequire_once 'panels.php';\n"
         : "chdir(" . var_export(mb_run() . dirname($botPath), true) . ");\n\$Pathfiles = " . var_export(mb_run() . '/', true) . ";\n"
             . "require_once 'config.php';\nrequire_once \$Pathfiles . 'function.php';\nrequire_once \$Pathfiles . 'config.php';\nrequire_once 'botapi.php';\n";
     $script = mb_run() . '/.test/run-' . bin2hex(random_bytes(4)) . '.php';

@@ -2510,7 +2510,8 @@ function qrTempPath($filename)
     if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
         $dir = sys_get_temp_dir();
     }
-    return rtrim($dir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . ltrim($filename, DIRECTORY_SEPARATOR);
+    // Manifold Bot: only the file's own name; "../" in it stays in this folder (P1-05).
+    return rtrim($dir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . basename(str_replace('\\', '/', (string) $filename));
 }
 function sanitize_recursive(array $data): array
 {
