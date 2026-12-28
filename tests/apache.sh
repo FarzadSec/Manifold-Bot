@@ -71,7 +71,7 @@ sed -e "s#\*:80>#*:$HTTP>\nRewriteEngine on\nRewriteRule ^/\\\\.well-known/acme-
 } > "$tmp/apache2.conf"
 mkdir -p "$bot/.well-known/acme-challenge" "$bot/cronbot" "$bot/storage/cache/manifold-bot-x" "$bot/tests/integration"
 echo proof > "$bot/.well-known/acme-challenge/token1"
-echo secret | tee "$bot/cronbot/file.tar.gz" "$bot/cronbot/file.tar" "$bot/cronbot/file.zip" "$bot/backup_1.sql" "$bot/config.php.bak" \
+echo secret | tee "$bot/cronbot/file.tar.gz" "$bot/cronbot/file.tar" "$bot/cronbot/file.zip" "$bot/cronbot/info.json" "$bot/cronbot/gift.json" "$bot/cronbot/users.json" "$bot/backup_1.sql" "$bot/config.php.bak" \
     "$bot/storage/cache/manifold-bot-x/file.tar.gz" "$bot/storage/plain" "$bot/tests/integration/x.html" "$bot/db/x.html" > /dev/null
 chmod -R a+rX "$tmp"
 "$APACHE2" -f "$tmp/apache2.conf" -k start || { cat "$tmp/error.log"; exit 1; }
@@ -91,7 +91,7 @@ check 'nor on https' "$(code "$tls/phpmyadmin/")" 404
 check 'nor by the server address' "$(curl -sk --noproxy '*' -o /dev/null -w '%{http_code}' "https://127.0.0.1:$HTTPS/phpmyadmin/")" 404
 check 'it is on its loopback address' "$(curl -s --noproxy '*' -H 'Host: localhost:8080' "http://$PMA_ADDRESS:$HTTP/phpmyadmin/")" pma
 check 'which has nothing of the bot' "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' "http://$PMA_ADDRESS:$HTTP/README.md")" 404
-for f in cronbot/file.tar.gz cronbot/file.tar cronbot/file.zip backup_1.sql config.php.bak storage/cache/manifold-bot-x/file.tar.gz storage/plain db/x.html db/bootstrap.php composer.lock; do
+for f in cronbot/file.tar.gz cronbot/file.tar cronbot/file.zip cronbot/info.json cronbot/gift.json cronbot/users.json backup_1.sql config.php.bak storage/cache/manifold-bot-x/file.tar.gz storage/plain db/x.html db/bootstrap.php composer.lock; do
     check "not served: $f" "$(code "$tls/$f")" 403
 done
 check 'not served: tests' "$(code "$tls/tests/integration/x.html") $(code "$tls/tests/run.php")" '403 403'

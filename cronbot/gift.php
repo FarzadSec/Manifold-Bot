@@ -14,20 +14,24 @@ $setting = config_all('setting');
 $errorreport = config_get('topic', "errorreport");
 
 $textbotlang = languagechange();
-if(!is_file('gift'))return;
+// Manifold Bot: the job file has an extension .htaccess denies; one an older version left is taken over (P2-05).
+if (is_file('gift') && !is_file('gift.json')) {
+    rename('gift', 'gift.json');
+}
+if(!is_file('gift.json'))return;
 if(!is_file('username.json'))return;
 
 
 $userid = json_decode(file_get_contents('username.json'));
-if(is_file('gift')){
-$info = json_decode(file_get_contents('gift'),true);
+if(is_file('gift.json')){
+$info = json_decode(file_get_contents('gift.json'),true);
 }
 $count = 0;
 if(count($userid) == 0){
     if(isset($info['id_admin'])){
     deletemessage($info['id_admin'], $info['id_message']);
     sendmessage($info['id_admin'], $textbotlang['Admin']['gift']['done'], null, 'HTML');
-    unlink('gift');
+    unlink('gift.json');
     unlink('username.json');
     }
     return;

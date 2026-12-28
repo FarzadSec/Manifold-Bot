@@ -55,11 +55,13 @@ mb_check('confirm button', mb_has_button($c, 'startaction', $a));
 $c = mb_cb($a, 'startaction');
 $queue = json_decode((string) @file_get_contents(mb_run() . '/cronbot/users.json'), true);
 mb_check('queued recipients', is_array($queue) && array_map('intval', array_column($queue, 'id')) === [3002], json_encode($queue));
+// P2-05: the job file has an extension the web server denies (cronbot/.htaccess, *.json).
+mb_check('the job is kept in a file that is not served', is_file(mb_run() . '/cronbot/info.json') && !is_file(mb_run() . '/cronbot/info'));
 $c = mb_cron('sendmessage');
 mb_check('delivered to the segment', mb_contains(mb_texts($c, 3002), 'Come back') && mb_has_button($c, 'buy', 3002));
 mb_check('not to others', count(mb_texts($c, 3001)) === 0 && count(mb_texts($c, 3003)) === 0);
 $c = mb_cron('sendmessage');
-mb_check('queue finished', !is_file(mb_run() . '/cronbot/info'));
+mb_check('queue finished', !is_file(mb_run() . '/cronbot/info.json'));
 
 // Broken HTML: refused before anything is queued (fake Bot API accepts everything, so
 // only check the cancel path here).
@@ -72,7 +74,7 @@ mb_cb($a, 'btntypemessage-none');
 $c = mb_text($a, 'Hello customers');
 mb_check('customers count', mb_contains(mb_texts($c, $a), '<b>3</b> نفر'), json_encode(mb_texts($c, $a), JSON_UNESCAPED_UNICODE));
 $c = mb_cb($a, 'mgb:cancel');
-mb_check('cancel', !is_file(mb_run() . '/cronbot/info') && mb_contains(mb_texts($c, $a), 'لغو'));
+mb_check('cancel', !is_file(mb_run() . '/cronbot/info.json') && mb_contains(mb_texts($c, $a), 'لغو'));
 
 // Never-connected help message from the notification cron.
 mb_q('UPDATE invoice SET time_sell = ?, time_cron = NULL', [time() - 25 * 3600]);

@@ -1173,7 +1173,7 @@ elseif ($datain == "systemsms") {
             "id_message" => $message_id['result']['message_id']
         ));
         file_put_contents("cronbot/users.json", $userlist);
-        file_put_contents('cronbot/info', $dataunpin);
+        file_put_contents('cronbot/info.json', $dataunpin);
     } elseif ($typeservice == "sendmessage") {
         if ($agent == "all") {
             if ($typeusermessage == "all") {
@@ -1234,7 +1234,7 @@ elseif ($datain == "systemsms") {
             "btnmessage" => $userdata['btntypemessage']
         ));
         file_put_contents("cronbot/users.json", $userslist);
-        file_put_contents('cronbot/info', $data);
+        file_put_contents('cronbot/info.json', $data);
     } elseif ($typeservice == "forwardmessage") {
         if ($agent == "all") {
             if ($typeusermessage == "all") {
@@ -1294,7 +1294,7 @@ elseif ($datain == "systemsms") {
             "pingmessage" => $userdata['typepinmessage'],
         ));
         file_put_contents("cronbot/users.json", $userslist);
-        file_put_contents('cronbot/info', $data);
+        file_put_contents('cronbot/info.json', $data);
     } elseif ($typeservice == "xdaynotmessage") {
         $timedaystamp = intval($userdata['daynoyuse']) * 86400;
         $timenouser = time() - $timedaystamp;
@@ -1332,14 +1332,14 @@ elseif ($datain == "systemsms") {
             "btnmessage" => $userdata['btntypemessage']
         ));
         file_put_contents("cronbot/users.json", $userslist);
-        file_put_contents('cronbot/info', $data);
+        file_put_contents('cronbot/info.json', $data);
     }
 } elseif ($datain == "cancel_sendmessage") {
     if (is_file('cronbot/users.json')) {
         unlink('cronbot/users.json');
     }
-    if (is_file('cronbot/info')) {
-        unlink('cronbot/info');
+    if (is_file('cronbot/info.json')) {
+        unlink('cronbot/info.json');
     }
     deletemessage($from_id, $message_id);
     sendmessage($from_id, $textbotlang['Admin']['messageBulk']['canceled'], null, 'HTML');
@@ -2221,7 +2221,7 @@ elseif ($datain == "systemsms") {
             "btnmessage" => "start"
         ));
         file_put_contents("cronbot/users.json", json_encode($Balance_user));
-        file_put_contents('cronbot/info', $data);
+        file_put_contents('cronbot/info.json', $data);
     }
 } elseif ($datain == "searchuser") {
     sendmessage($from_id, $textbotlang['Admin']['manageUser']['getIdUserUnblock'], $backadmin, 'HTML');
@@ -8920,14 +8920,14 @@ if ($datain == "settimecornday" && $adminrulecheck['rule'] == "administrator") {
     $stmt = $pdo->prepare("SELECT username FROM invoice WHERE  (status = 'active' OR status = 'end_of_time'  OR status = 'end_of_volume' OR status = 'sendedwarn' OR Status = 'send_on_hold') AND Service_location = :mp24 AND name_product != :mp25");
     $stmt->execute([':mp24' => $userdata['name_panel'], ':mp25' => $textbotlang['common']['labels']['testServiceName']]);
     $userslist = json_encode($stmt->fetchAll());
-    file_put_contents('cronbot/gift', json_encode($userdata));
+    file_put_contents('cronbot/gift.json', json_encode($userdata));
     file_put_contents('cronbot/username.json', $userslist);
 } elseif ($datain == "cancel_gift") {
     if (is_file('cronbot/username.json')) {
         unlink('cronbot/username.json');
     }
-    if (is_file('cronbot/gift')) {
-        unlink('cronbot/gift');
+    if (is_file('cronbot/gift.json')) {
+        unlink('cronbot/gift.json');
     }
     deletemessage($from_id, $message_id);
     sendmessage($from_id, $textbotlang['Admin']['gift']['canceled'], null, 'HTML');
