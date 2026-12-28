@@ -246,4 +246,9 @@ mb_check('win-back after deletion', mb_contains($to($c, 3201), 'جای‌تان 
 $c = $run($E + 72 * 3600 + 3 * 86400 + 2 * 3600);
 mb_check('win-back once', !mb_contains($to($c, 3201), 'جای‌تان خالی'));
 
+// The test cron, not this one, ends test accounts, whatever language they were taken in.
+mb_cron('configtest');
+mb_check('test cron ends an English test account', mb_mf_client('entest_3103') === null && mb_one("SELECT Status FROM invoice WHERE id_invoice = 'test3103'") === 'disabled');
+mb_check('test cron ends a Persian test account', mb_mf_client('test_3207') === null && mb_one("SELECT Status FROM invoice WHERE id_invoice = 'test3207'") === 'disabled');
+
 mb_done();
