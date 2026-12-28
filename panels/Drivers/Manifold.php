@@ -543,7 +543,7 @@ class ManifoldPanelDriver extends BasePanelDriver
         $volume = self::perAccount($panel, $service, intval($vars['data_limit_new'] ?? 0));
         $expiry = intval($vars['time_new'] ?? 0) * 1000;
         $count = count(ManifoldBundle::accounts((string) $panel['code_panel'], $service));
-        $resized = $reshaped !== null && ($reshaped['added'] || $reshaped['removed']);
+        $resized = $reshaped !== null && ($reshaped['added'] || $reshaped['pending']);
         $result = $this->applyToAll($api, $panel, $service, function ($account, $index) use ($volume, $expiry, $reshaped, $resized, $target, $count) {
             $fields = ['totalGB' => $volume, 'expiryTime' => $expiry, 'enable' => true];
             if ($resized) {
@@ -562,7 +562,8 @@ class ManifoldPanelDriver extends BasePanelDriver
             return $result;
         }
         if ($resized) {
-            $result['manifold'] = ['added' => $reshaped['added'], 'removed' => $reshaped['removed'], 'count' => $count, 'product' => (string) $product['code_product']];
+            $removed = ManifoldUpgrade::finish($api, $panel, $service, $reshaped);
+            $result['manifold'] = ['added' => $reshaped['added'], 'removed' => $removed, 'count' => $count, 'product' => (string) $product['code_product']];
         }
         return $result;
     }

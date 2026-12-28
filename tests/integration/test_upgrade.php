@@ -119,6 +119,12 @@ $older = mb_mf_client($inv4['username'] . '_2');
 mb_check('older panel: second account made with add', $older !== null && $older['inboundIds'] === mb_mf_client($inv4['username'])['inboundIds'] && ($older['client']['limitHwid'] ?? null) === 2
     && mb_mf_client($inv4['username'])['client']['limitHwid'] === 2, json_encode($older));
 mb_check('older panel: second person\'s files sent', count($docs($c, $x)) === 2 && $bundle($inv4['username']) === [$inv4['username'], $inv4['username'] . '_2']);
+// 7b. And back to one person there: the second account is deleted once the renewal is written.
+touch(mb_mf_state() . '.noaccounts');
+$c = $renew($x, $inv4, $one);
+unlink(mb_mf_state() . '.noaccounts');
+mb_check('older panel: one person again', mb_mf_client($inv4['username'] . '_2') === null && $bundle($inv4['username']) === [$inv4['username']]
+    && mb_contains(mb_texts($c, $x), 'تمدید انجام شد') && mb_contains(mb_texts($c, $x), $inv4['username'] . '_2'), implode("\n", mb_texts($c, $x)));
 
 // 8. The renewal itself fails after the second account was made: it is taken back, money returned.
 $y = 6005;
@@ -128,6 +134,24 @@ $c = $renew($y, $inv5, $two, 500000);
 unlink(mb_mf_state() . '.updatefail');
 mb_check('failed renewal: the new account is taken back', mb_mf_client($inv5['username'] . '_2') === null && $bundle($inv5['username']) === [$inv5['username']] && $balance($y) === 500000
     && $docs($c, $y) === [], json_encode(array_keys($state()['clients'])));
+mb_check('failed renewal: the first account keeps its old limits', mb_mf_client($inv5['username'])['client']['limitHwid'] === 1 && mb_mf_client($inv5['username'])['client']['userLimit'] === 1,
+    json_encode(mb_mf_client($inv5['username'])['client']));
+
+// 8b. Two people back to one, and the renewal write fails: refunded, and both people keep what they had.
+$y2 = 6011;
+$inv7 = mb_buy($y2, $two);
+$svc7 = $inv7['username'];
+$second7 = mb_mf_client($svc7 . '_2');
+touch(mb_mf_state() . '.updatefail');
+$c = $renew($y2, $inv7, $one, 500000);
+unlink(mb_mf_state() . '.updatefail');
+mb_check('failed downgrade: money back, no success', $balance($y2) === 500000 && !mb_contains(mb_texts($c, $y2), 'تمدید انجام شد'), implode("\n", mb_texts($c, $y2)));
+mb_check('failed downgrade: the second account is still on the panel, unchanged', $second7 !== null && mb_mf_client($svc7 . '_2') !== null
+    && mb_mf_client($svc7 . '_2')['client']['privateKey'] === $second7['client']['privateKey'], json_encode(array_keys($state()['clients'])));
+mb_check('failed downgrade: the service still holds both', $bundle($svc7) === [$svc7, $svc7 . '_2'], json_encode($bundle($svc7)));
+mb_check('failed downgrade: both keep the plan-for-two limits', mb_mf_client($svc7)['client']['limitHwid'] === 2 && (mb_mf_client($svc7 . '_2')['client']['limitHwid'] ?? null) === 2,
+    json_encode([mb_mf_client($svc7)['client']['limitHwid'], mb_mf_client($svc7 . '_2')['client']['limitHwid'] ?? null]));
+mb_check('failed downgrade: nobody is told an account was removed', !mb_contains(mb_texts($c, $y2), $svc7 . '_2'), implode("\n", mb_texts($c, $y2)));
 
 // 9. A reseller's bot renews the same way and sends the new person's details with its own token.
 $owner = 3001;

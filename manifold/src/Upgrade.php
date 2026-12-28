@@ -28,10 +28,14 @@ class ManifoldUpgrade
         return ManifoldProfile::effective($panel, $product);
     }
 
+    private const LIMITS = ['userLimit', 'limitIp', 'limitHwid', 'speedLimit'];
+
     /**
-     * Gives the service $profile's number of accounts and limits.
+     * Gives the service $profile's number of accounts and limits. Accounts a smaller plan no
+     * longer has stay on the panel (pending) until finish(), after the renewal itself was
+     * written: a renewal that fails then leaves the customer exactly what they had.
      *
-     * @return array{ok: bool, msg?: string, added?: string[], removed?: string[], before?: array, note?: string, mode?: string}
+     * @return array{ok: bool, msg?: string, added?: string[], pending?: string[], before?: array, limits?: array, oldLimits?: array, note?: string}
      */
     public static function reshape(ManifoldApi $api, array $panel, string $service, array $profile): array
     {
@@ -49,9 +53,18 @@ class ManifoldUpgrade
             'limitHwid' => intval($profile['device_limit'] ?? 0),
             'speedLimit' => intval($profile['speed_limit'] ?? 0),
         ];
-        $r = $api->setAccounts($service, $count, $others, $limits);
+        $oldLimits = [$service => array_intersect_key($base['obj']['client'], array_flip(self::LIMITS))];
+        foreach ($others as $email) {
+            $g = $api->get($email);
+            if ($g['ok'] && is_array($g['obj']['client'] ?? null)) {
+                $oldLimits[$email] = array_intersect_key($g['obj']['client'], array_flip(self::LIMITS));
+            }
+        }
+        // Never fewer accounts than now: the ones to remove go in finish().
+        $keepAll = max($count, count($others) + 1);
+        $r = $api->setAccounts($service, $keepAll, $others, $limits);
         if (($r['status'] ?? 0) === 404) {
-            $r = self::reshapeOnOlderPanel($api, $service, $base['obj'], $count, $others, $limits, (string) ($profile['group'] ?? ''));
+            $r = self::reshapeOnOlderPanel($api, $service, $base['obj'], $keepAll, $others, $limits, (string) ($profile['group'] ?? ''));
         }
         if (!$r['ok'] || !is_array($r['obj']['accounts'] ?? null)) {
             return ['ok' => false, 'msg' => 'Manifold: ' . ($r['msg'] !== '' ? $r['msg'] : 'HTTP ' . $r['status'])];
@@ -79,23 +92,66 @@ class ManifoldUpgrade
             }
         }
         unset($account);
-        ManifoldBundle::save($code, $service, $accounts, (string) ($profile['volume_mode'] ?? 'each'));
+        // The renewal writes only the accounts the plan keeps; the rest wait for finish().
+        $pending = array_column(array_slice($accounts, $count), 'email');
+        ManifoldBundle::save($code, $service, array_slice($accounts, 0, $count), (string) ($profile['volume_mode'] ?? 'each'));
         // The purchase's comment, without the "| 1/2" a multi-account purchase adds.
         $note = trim((string) preg_replace('~\s*\|\s*\d+/\d+$~', '', (string) ($base['obj']['client']['comment'] ?? '')));
         return [
             'ok' => true,
             'added' => $added,
-            'removed' => array_values(array_map('strval', (array) ($r['obj']['removed'] ?? []))),
+            'pending' => $pending,
             'before' => $before,
+            'limits' => $limits,
+            'oldLimits' => $oldLimits,
             'note' => $note,
         ];
     }
 
-    /** Takes back the accounts a reshape made, when the renewal after it failed. */
+    /**
+     * After the renewal was written: removes the accounts the new plan does not have.
+     * Returns those removed; one the panel would not remove stays in the service.
+     */
+    public static function finish(ManifoldApi $api, array $panel, string $service, array $reshaped): array
+    {
+        $pending = $reshaped['pending'] ?? [];
+        if (!$pending) {
+            return [];
+        }
+        $code = (string) $panel['code_panel'];
+        $kept = ManifoldBundle::accounts($code, $service);
+        $others = array_merge(array_column(array_slice($kept, 1), 'email'), $pending);
+        $r = $api->setAccounts($service, count($kept), $others, $reshaped['limits'] ?? []);
+        if (($r['status'] ?? 0) === 404) {
+            $r = ['ok' => true, 'obj' => ['removed' => []]];
+            foreach ($pending as $email) {
+                $d = $api->delete($email);
+                if ($d['ok'] || stripos($d['msg'], 'not found') !== false) {
+                    $r['obj']['removed'][] = $email;
+                }
+            }
+        }
+        $removed = $r['ok'] ? array_values(array_intersect($pending, array_map('strval', (array) ($r['obj']['removed'] ?? [])))) : [];
+        $left = array_values(array_diff($pending, $removed));
+        if ($left) {
+            error_log('[manifold] renewal of ' . $service . ': the panel kept ' . implode(', ', $left) . ': ' . ($r['msg'] ?? ''));
+            $byEmail = array_column($reshaped['before'] ?? [], null, 'email');
+            $stay = array_map(fn($e) => $byEmail[$e] ?? ['email' => $e, 'sub_id' => null, 'sub_url' => null], $left);
+            ManifoldBundle::save($code, $service, array_merge($kept, $stay), (string) ($kept[0]['volume_mode'] ?? 'each'));
+        }
+        return $removed;
+    }
+
+    /** Puts the service back as it was when the renewal after a reshape failed. */
     public static function undo(ManifoldApi $api, array $panel, string $service, array $reshaped): void
     {
         foreach ($reshaped['added'] ?? [] as $email) {
             $api->delete($email);
+        }
+        foreach ($reshaped['oldLimits'] ?? [] as $email => $limits) {
+            if ($limits) {
+                $api->update((string) $email, $limits);
+            }
         }
         $before = $reshaped['before'] ?? [];
         if ($before) {
