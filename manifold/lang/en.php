@@ -7,6 +7,7 @@ return array_replace_recursive([
     'manifold' => [
         // The button that opens the customer's subscription page (manifold/src/MiniApp.php).
         'miniApp' => [
+            'intro' => '📱 Every config and a step-by-step connection guide are on your subscription page:',
             'open' => '📱 Full subscription and connection guide',
             'openNumbered' => '📱 User {n}: subscription and connection guide',
         ],

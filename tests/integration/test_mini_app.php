@@ -105,4 +105,26 @@ foreach ($calls as $call) {
 $resold = array_values($resold);
 mb_check("the reseller's service view opens the page", count($resold) === 1 && $resold[0]['web_app']['url'] === $soldUrl, json_encode($calls, JSON_UNESCAPED_UNICODE));
 
+// 6. A test account a reseller's bot makes: its delivery is followed by the page.
+$tester = 4102;
+$resellerCall = fn(array $update) => mb_post_update($update, '/vpnbot/' . $owner . $botUser . '/index.php', $secret);
+$resellerCall(['message' => ['message_id' => 1, 'from' => mb_from($tester), 'chat' => ['id' => $tester, 'type' => 'private'], 'date' => time(), 'text' => '/start']]);
+mb_q('UPDATE user SET limit_usertest = 1 WHERE id = ?', [$tester]);
+$calls = $resellerCall(['callback_query' => [
+    'id' => (string) random_int(1, PHP_INT_MAX),
+    'from' => mb_from($tester),
+    'message' => ['message_id' => 56, 'chat' => ['id' => $tester, 'type' => 'private'], 'date' => time(), 'text' => 'x'],
+    'chat_instance' => '1',
+    'data' => 'locationtest_' . mb_one('SELECT code_panel FROM marzban_panel LIMIT 1'),
+]]);
+$testUrl = (string) mb_one('SELECT a.sub_url FROM manifold_account a JOIN invoice i ON i.username = a.service WHERE i.id_user = ? ORDER BY a.id DESC LIMIT 1', [(string) $tester]);
+$tested = [];
+foreach ($calls as $call) {
+    if ($call['token'] === $token && (string) ($call['params']['chat_id'] ?? '') === (string) $tester) {
+        $tested = array_merge($tested, array_filter(mb_markup_buttons($call), fn($b) => isset($b['web_app'])));
+    }
+}
+$tested = array_values($tested);
+mb_check("a reseller's test account comes with its page", $testUrl !== '' && count($tested) === 1 && $tested[0]['web_app']['url'] === $testUrl, $testUrl . ' ' . json_encode($calls, JSON_UNESCAPED_UNICODE));
+
 mb_done();

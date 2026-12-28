@@ -52,4 +52,19 @@ final class ManifoldMiniApp
         $markup['inline_keyboard'] = array_merge($rows, $markup['inline_keyboard']);
         return json_encode($markup, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
+
+    /**
+     * After a delivery that carries no keyboard of its own (resellers' bots), one short
+     * message with the pages of the service just made; nothing for other panels.
+     */
+    public static function sendAfter($chatId, $panel, $created): void
+    {
+        if (!is_array($panel) || ($panel['type'] ?? '') !== 'manifold' || !is_array($created)) {
+            return;
+        }
+        $rows = self::rows((array) ($created['manifold']['accounts'] ?? []));
+        if ($rows) {
+            sendmessage($chatId, self::t('intro'), json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 'HTML');
+        }
+    }
 }

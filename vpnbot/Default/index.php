@@ -570,6 +570,8 @@ if ($user['step'] == "createusertest" || preg_match('/locationtest_(.*)/', $data
     } else {
         sendmessage($from_id, $textcreatuser, $usertestinfo, 'HTML');
     }
+    // Manifold Bot: the subscription page with its connection guide, as a Mini App.
+    ManifoldMiniApp::sendAfter($from_id, $marzban_list_get, $dataoutput);
     sendmessage($from_id, $textbotlang['users']['selectoption'], $keyboard, 'HTML');
     step('home', $from_id);
     if (in_array(usernameMethodKey($marzban_list_get['MethodUsername']), ['customTextSequential', 'usernameSequential', 'numericIdSequential', 'agentCustomTextSequential'], true)) {
@@ -1224,6 +1226,8 @@ if ($text == $text_bot_var['btn_keyboard']['buy'] && $setting['active_step_note'
             }
         }
     }
+    // Manifold Bot: the subscription page with its connection guide, as a Mini App.
+    ManifoldMiniApp::sendAfter($from_id, $marzban_list_get, $dataoutput);
     sendmessage($from_id, $textbotlang['users']['selectoption'], $keyboard, 'HTML');
     if (intval($userbotbalance['pricediscount']) != 0) {
         $resultper = ($datafactor['price_productMain'] * $userbotbalance['pricediscount']) / 100;
