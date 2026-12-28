@@ -68,7 +68,8 @@ mb_check('2 day warning once', count($to($c, $u)) === 0, $show($to($c, $u)));
 // An older invoice of the same service never speaks; only the current one does.
 $u2 = 3102;
 $cur = mb_buy($u2, $product);
-mb_q("INSERT INTO invoice (id_invoice, id_user, username, Service_location, time_sell, name_product, price_product, Volume, Service_time, Status, notifctions) VALUES ('old3102', ?, ?, 'Manifold DE', ?, 'Plan 30GB', '100000', '30', '30', 'active', '{}')", [(string) $u2, $cur['username'], (string) ($T0 - 40 * 86400)]);
+// An older database's second row of a name is marked shared by migration 019, which keeps it out of the unique key.
+mb_q("INSERT INTO invoice (id_invoice, id_user, username, username_shared, Service_location, time_sell, name_product, price_product, Volume, Service_time, Status, notifctions) VALUES ('old3102', ?, ?, 1, 'Manifold DE', ?, 'Plan 30GB', '100000', '30', '30', 'active', '{}')", [(string) $u2, $cur['username'], (string) ($T0 - 40 * 86400)]);
 mb_mf_set($cur['username'], [], 28 * MB_GB);
 $c = $run($T0 + 9 * 86400);
 mb_check('one warning for a service with an old invoice', count($to($c, $u2)) === 1 && mb_has_button($c, 'extend_' . $cur['id_invoice'], $u2) && !mb_has_button($c, 'extend_old3102', $u2), $show($to($c, $u2)));
