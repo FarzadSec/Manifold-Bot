@@ -114,14 +114,14 @@ final class ManifoldRetention
             }
             return;
         }
-        // Reminders stop where the deletion warning takes over.
+        // Counted from the end message; they stop where the deletion warning takes over.
         $until = ManifoldLifecycle::deletes() ? (ManifoldLifecycle::days() - 1) * 24 : PHP_INT_MAX;
         foreach (array_reverse(ManifoldGrowth::numbers('end_again')) as $hours) {
             $mark = (string) $hours;
             if (in_array($mark, $sent['again'] ?? [], true) || $hours >= $until) {
                 continue;
             }
-            if ($now - (int) $state['ended_at'] >= $hours * 3600 && self::send($invoice, ManifoldGrowth::t('endAgain', $service), self::renewKeyboard($invoice))) {
+            if ($now - (int) $sent['end'] >= $hours * 3600 && self::send($invoice, ManifoldGrowth::t('endAgain', $service), self::renewKeyboard($invoice))) {
                 $sent['again'][] = $mark;
             }
             break;

@@ -51,7 +51,7 @@ mb_check('end message', mb_contains($sentTo($c), 'زمان سرویس‌تان �
 $c = $notify();
 mb_check('end once', count($sentTo($c)) === 0);
 // A day later and still not renewed: reminded again.
-mb_q('UPDATE manifold_reminder SET ended_at = ? WHERE id_invoice = ?', [time() - 25 * 3600, $inv['id_invoice']]);
+mb_q("UPDATE manifold_reminder SET ended_at = ?, sent = JSON_SET(sent, '$.end', ?) WHERE id_invoice = ?", [time() - 25 * 3600, time() - 25 * 3600, $inv['id_invoice']]);
 $c = $notify();
 mb_check('end again', mb_contains($sentTo($c), 'هنوز خاموش'), json_encode($sentTo($c), JSON_UNESCAPED_UNICODE));
 

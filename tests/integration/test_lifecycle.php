@@ -120,6 +120,11 @@ $s8 = $ended(3208, $E);
 $s9 = $ended(3209, $E + 10 * 3600);
 $s10 = $ended(3210, $E);
 $s11 = $ended(3211, $E);
+// Ended 30 hours ago, seen only now (the cron was down): the end message, then a day's rest.
+$s13 = $ended(3213, $E - 30 * 3600);
+// Sold by a reseller's bot: its messages go through that bot.
+$s12 = $ended(3212, $E);
+mb_q("UPDATE invoice SET bottype = '777000:RESELLER' WHERE id_invoice = ?", [$s12['id_invoice']]);
 // A client made by hand on the panel, and a test account: never deleted by the bot.
 mb_mf_add('byhand_3206', ['totalGB' => 30 * MB_GB, 'expiryTime' => ($E - 10 * 86400) * 1000, 'enable' => false]);
 mb_text(3207, '/start');
@@ -128,6 +133,7 @@ mb_mf_add('test_3207', ['totalGB' => MB_GB, 'expiryTime' => $E * 1000, 'enable' 
 
 mb_mf_set($s4['username'], ['enable' => false], 30 * MB_GB, mb_now() * 1000);
 $c = $run($E + 3600);
+mb_check('late end message', count($to($c, 3213)) === 1 && mb_contains($to($c, 3213), 'زمان سرویس‌تان تمام شد'), $show($to($c, 3213)));
 mb_check('end message', count($to($c, 3201)) === 1 && mb_contains($to($c, 3201), 'زمان سرویس‌تان تمام شد') && mb_contains($to($c, 3201), 'حذف می‌شود'), $show($to($c, 3201)));
 mb_check('long-ended service: only the deletion warning', count($to($c, 3205)) === 1 && mb_contains($to($c, 3205), 'فردا حذف می‌شود') && mb_has_button($c, 'extend_' . $s5['id_invoice'], 3205) && mb_has_button($c, 'buy', 3205), $show($to($c, 3205)));
 mb_check('long-ended service not deleted at once', mb_mf_client($s5['username']) !== null);
@@ -135,6 +141,7 @@ mb_check('long-ended service not deleted at once', mb_mf_client($s5['username'])
 mb_check('volume end message', mb_contains($to($c, 3204), 'حجم سرویس‌تان تمام شد'), $show($to($c, 3204)));
 $c = $run($E + 7 * 3600);
 mb_check('end message, later end', mb_contains($to($c, 3203), 'زمان سرویس‌تان تمام شد'), $show($to($c, 3203)));
+mb_check('reminder not right after a late end message', count($to($c, 3213)) === 0, $show($to($c, 3213)));
 mb_check('long-ended service kept for 24 h after its warning', mb_mf_client($s5['username']) !== null && count($to($c, 3205)) === 0, $show($to($c, 3205)));
 
 $c = $run($E + 25 * 3600);
@@ -145,12 +152,22 @@ mb_check('deleted message', count($to($c, 3205)) === 1 && mb_contains($to($c, 32
 $c = $run($E + 47 * 3600);
 mb_check('no deletion warning before day 2', !mb_contains($to($c, 3201), 'فردا حذف می‌شود'), $show($to($c, 3201)));
 
+// The warning's text is the admin's to change, from the bot's own text editor.
+mb_admin_ready();
+mb_text(MB_ADMIN, '/start');
+mb_cb(MB_ADMIN, 'bt_edit|fa|textbot.mfDeleteSoon');
+mb_text(MB_ADMIN, "⚠️ <b>فردا حذف می‌شود</b>\nسرویس <code>{service}</code> را تمدید کنید. (متن مدیر)");
+mb_check('admin edits the warning', str_contains((string) mb_one("SELECT value FROM config WHERE scope = 'setting' AND name = 'text_edit'"), 'متن مدیر'));
+
 // Day 2, three cron runs at the same moment: one warning each.
 mb_clock($E + 48 * 3600 + 60);
 $c = mb_cron_parallel('NoticationsService', 3);
+mb_check("the admin's text is used", mb_contains($to($c, 3201), 'متن مدیر') && mb_contains($to($c, 3201), $s1['username']), $show($to($c, 3201)));
 foreach ([3201 => $s1, 3202 => $s2, 3208 => $s8] as $uid => $s) {
     mb_check("deletion warning on day 2, once ($uid)", count($to($c, $uid)) === 1 && mb_contains($to($c, $uid), 'فردا حذف می‌شود') && mb_has_button($c, 'extend_' . $s['id_invoice'], $uid) && mb_has_button($c, 'buy', $uid), $show($to($c, $uid)));
 }
+$viaReseller = array_values(array_filter($c, fn($call) => (string) ($call['params']['chat_id'] ?? '') === '3212'));
+mb_check("reseller bot's customer warned through that bot, without the main bot's buy button", count($viaReseller) === 1 && $viaReseller[0]['token'] === '777000:RESELLER' && mb_has_button($viaReseller, 'extend_' . $s12['id_invoice']) && !mb_has_button($viaReseller, 'buy'), json_encode($viaReseller, JSON_UNESCAPED_UNICODE));
 $c = $run($E + 49 * 3600 + 60);
 mb_check('deletion warning not repeated', !mb_contains($to($c, 3201), 'فردا حذف می‌شود'), $show($to($c, 3201)));
 mb_check('deletion warning by volume end', mb_contains($to($c, 3204), 'فردا حذف می‌شود'), $show($to($c, 3204)));
@@ -190,6 +207,7 @@ mb_check('not deleted before day 3', mb_mf_client($s1['username']) !== null && m
 mb_clock($E + 72 * 3600 + 60);
 $c = mb_cron_parallel('NoticationsService', 3);
 mb_check('deleted on day 3 from the panel', mb_mf_client($s1['username']) === null && mb_mf_client($s8['username']) === null);
+mb_check('admin told of the deletion', mb_contains(mb_texts($c, -1001234567890), 'حذف خودکار سرویس تمدیدنشده') && mb_contains(mb_texts($c, -1001234567890), $s1['username']));
 mb_check('invoice kept, marked removed', mb_one('SELECT Status FROM invoice WHERE id_invoice = ?', [$s1['id_invoice']]) === 'removeTime');
 mb_check('deleted message once', count($to($c, 3201)) === 1 && count($to($c, 3208)) === 1 && mb_contains($to($c, 3201), 'حذف شد'), $show($to($c, 3201)) . $show($to($c, 3208)));
 mb_check('renewed service kept', mb_mf_client($s2['username']) !== null && mb_one('SELECT Status FROM invoice WHERE id_invoice = ?', [$s2['id_invoice']]) === 'active' && count($to($c, 3202)) === 0, $show($to($c, 3202)));
@@ -203,6 +221,7 @@ mb_check('nothing more for a deleted service', count($to($c, 3201)) === 0, $show
 // The panel refuses the deletion: the service stays, and the next run deletes it.
 mb_mf_delete_fails(true);
 $c = $run($E + 78 * 3600 + 60);
+mb_check('admin told of the failed deletion', mb_contains(mb_texts($c, -1001234567890), 'انجام نشد') && mb_contains(mb_texts($c, -1001234567890), 'wg set failed'));
 mb_check('failed deletion keeps the service', mb_mf_client($s3['username']) !== null && mb_one('SELECT Status FROM invoice WHERE id_invoice = ?', [$s3['id_invoice']]) === 'active' && !mb_contains($to($c, 3203), 'حذف شد'), $show($to($c, 3203)));
 mb_mf_delete_fails(false);
 $c = $run($E + 79 * 3600 + 60);
