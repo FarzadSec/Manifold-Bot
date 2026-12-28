@@ -197,14 +197,19 @@ $dbhost = empty($dbhost) ? "localhost" : $dbhost;
 $isDumped = false;
 
 if (isExecAvailable()) {
-    $command = 'mysqldump -h ' . escapeshellarg($dbhost)
-        . ' -u ' . escapeshellarg($usernamedb)
-        . ' -p' . escapeshellarg($passworddb)
+    // Manifold Bot: the login goes in an options file in the private folder, not on the command
+    // line every account can read in the process list.
+    $optionsFile = $workDir . '/client.cnf';
+    $optionValue = fn($v) => '"' . addcslashes((string) $v, "\\\"") . '"';
+    file_put_contents($optionsFile, "[client]\nhost=" . $optionValue($dbhost) . "\nuser=" . $optionValue($usernamedb) . "\npassword=" . $optionValue($passworddb) . "\n");
+    chmod($optionsFile, 0600);
+    $command = 'mysqldump --defaults-extra-file=' . escapeshellarg($optionsFile)
         . ' --no-tablespaces --ssl-mode=DISABLED ' . escapeshellarg($dbname)
         . ' > ' . escapeshellarg($backup_file_name) . ' 2>/dev/null';
     $output = [];
     $return_var = 0;
     exec($command, $output, $return_var);
+    @unlink($optionsFile);
     $isDumped = $return_var === 0 && is_file($backup_file_name) && filesize($backup_file_name) > 0;
     if (!$isDumped) {
         @unlink($backup_file_name);
