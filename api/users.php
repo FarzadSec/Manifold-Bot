@@ -215,7 +215,7 @@ function usr_user_add(array $data, string $method): void
 
 function usr_block_user(array $data, string $method): void
 {
-    global $setting, $textbotlang, $otherservice;
+    global $pdo, $setting, $textbotlang, $otherservice;
 
     validateMethod('POST', $method);
 
@@ -235,6 +235,10 @@ function usr_block_user(array $data, string $method): void
     }
     update("user", "description_blocking", $data['description'], "id", $data['chat_id']);
     update("user", "User_Status", $typeblock, "id", $data['chat_id']);
+    if ($typeblock === "block") {
+        // Manifold Bot: a blocked customer's Mini App session ends (P2-09).
+        $pdo->prepare("UPDATE user SET token = NULL, token_expire = NULL WHERE id = ?")->execute([$data['chat_id']]);
+    }
     sendReport($text_report, $setting['Channel_Report'], $otherservice, null);
     sendJsonResponse(true, "Successful");
 }

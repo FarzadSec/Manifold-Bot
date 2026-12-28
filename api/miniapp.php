@@ -59,7 +59,8 @@ if ($tokencheck === '') {
 // Authenticate before touching anything else: the session token, not the
 // client-supplied user_id, decides whose account this request acts on.
 $usercheck = select('user', "*", "token", $tokencheck, "select");
-if (!$usercheck || !is_string($usercheck['token']) || !hash_equals($usercheck['token'], $tokencheck)) {
+// Manifold Bot: a session ends at token_expire (api/verify.php, P2-09).
+if (!$usercheck || !is_string($usercheck['token']) || !hash_equals($usercheck['token'], $tokencheck) || (int) ($usercheck['token_expire'] ?? 0) < time()) {
     http_response_code(403);
     echo json_encode([
         'status' => false,

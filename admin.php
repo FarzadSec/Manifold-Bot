@@ -3735,7 +3735,9 @@ elseif ($datain == "systemsms") {
 
     $iduser = $dataget[1];
     update("user", "Processing_value", $iduser, "id", $from_id);
-    update("user", "User_Status", "block", "id", $iduser);
+    // Manifold Bot: a blocked customer's Mini App session ends (P2-09).
+    $pdo->prepare("UPDATE user SET User_Status = 'block', token = NULL, token_expire = NULL WHERE id = ?")->execute([$iduser]);
+    clearSelectCache('user');
     sendmessage($from_id, $textbotlang['Admin']['manageUser']['blockUser'], $backadmin, 'HTML');
     step('adddecriptionblock', $from_id);
     $textblok = sprintf($textbotlang['Admin']['reportgroup']['userBlocked'], $iduser, $from_id);
