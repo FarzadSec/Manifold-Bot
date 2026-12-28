@@ -3446,6 +3446,11 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
 } elseif (preg_match('/Responsesupport_(\w+)/', $datain, $dataget)) {
     $idtraking = $dataget[1];
     $trakingdetail = select("support_message", "*", "Tracking", $idtraking);
+    // Manifold Bot: only the department's support or an admin answers a ticket (P1-01).
+    if (!ticketBelongsToSupport($trakingdetail, $from_id, $admin_ids)) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $textbotlang['manifold']['security']['ticketNotYours'], 'show_alert' => true]);
+        return;
+    }
     if ($trakingdetail['status'] == "Answered") {
         sendmessage($from_id, $textbotlang['Admin']['messageBulk']['answeredByOther'], null, 'HTML');
         return;
@@ -3455,6 +3460,10 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     step("getextsupport", $from_id);
 } elseif ($user['step'] == "getextsupport") {
     $trakingdetail = select("support_message", "*", "Tracking", $user['Processing_value']);
+    if (!ticketBelongsToSupport($trakingdetail, $from_id, $admin_ids)) {
+        step("home", $from_id);
+        return;
+    }
     $time = date('Y/m/d H:i:s');
     update("support_message", "status", "Answered", "Tracking", $user['Processing_value']);
     update("support_message", "result", $text, "Tracking", $user['Processing_value']);
@@ -3471,12 +3480,20 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     step("home", $from_id);
 } elseif (preg_match('/Responsesusera_(\w+)/', $datain, $dataget)) {
     $idtraking = $dataget[1];
+    // Manifold Bot: only the customer who opened the ticket replies in it (P1-01).
+    if (!ticketBelongsToCustomer(select("support_message", "*", "Tracking", $idtraking), $from_id)) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $textbotlang['manifold']['security']['ticketNotYours'], 'show_alert' => true]);
+        return;
+    }
     sendmessage($from_id, $textbotlang['users']['support']['sendMessageText'], $backuser, 'HTML');
     update("user", "Processing_value", $idtraking, "id", $from_id);
     step("getextuserfors", $from_id);
 } elseif ($user['step'] == "getextuserfors") {
     $trakingdetail = select("support_message", "*", "Tracking", $user['Processing_value']);
     step("home", $from_id);
+    if (!ticketBelongsToCustomer($trakingdetail, $from_id)) {
+        return;
+    }
     $time = date('Y/m/d H:i:s');
     $timejalali = jdate('Y/m/d H:i:s');
     Editmessagetext($from_id, $message_id, $text_inline, json_encode(['inline_keyboard' => []]));

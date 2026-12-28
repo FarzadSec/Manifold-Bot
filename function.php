@@ -775,6 +775,20 @@ function invoiceBelongsToUser($invoice, $userId)
 {
     return is_array($invoice) && isset($invoice['id_user']) && (string) $invoice['id_user'] === (string) $userId;
 }
+// Manifold Bot: who may answer a support ticket (P1-01): its department's support account
+// or an admin; and who may reply in it: the customer who opened it.
+function ticketBelongsToSupport($ticket, $userId, $adminIds)
+{
+    if (!is_array($ticket) || !isset($ticket['idsupport'])) {
+        return false;
+    }
+    return (string) $ticket['idsupport'] === (string) $userId
+        || in_array((string) $userId, array_map('strval', (array) $adminIds), true);
+}
+function ticketBelongsToCustomer($ticket, $userId)
+{
+    return is_array($ticket) && isset($ticket['iduser']) && (string) $ticket['iduser'] === (string) $userId;
+}
 function cubepayFeeValue()
 {
     $raw = config_get('pay', "feeternado") ?? '0';

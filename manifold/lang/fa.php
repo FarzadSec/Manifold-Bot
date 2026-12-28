@@ -270,6 +270,10 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
             'button' => 'به‌روزرسانی',
             'done' => '✅ جدول‌های دیتابیس به‌روز و وبهوک تنظیم شد.',
         ],
+        // Refusals of the security checks (P1-01, P2-03).
+        'security' => [
+            'ticketNotYours' => '⛔️ این پیام برای شما نیست. فقط پشتیبانِ همین بخش یا فرستنده‌ی پیام می‌تواند به آن جواب دهد.',
+        ],
         'delivery' => [
             'header' => '✅ <b>سرویس شما آماده است</b>',
             'headerTest' => '🎁 <b>اکانت تست شما آماده است</b>',

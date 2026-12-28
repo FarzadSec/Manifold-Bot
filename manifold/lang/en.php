@@ -176,6 +176,10 @@ If every service was found, press the button below.',
             'button' => 'Update',
             'done' => '✅ The database tables are up to date and the webhook is set.',
         ],
+        // Refusals of the security checks (P1-01, P2-03).
+        'security' => [
+            'ticketNotYours' => '⛔️ This message is not for you. Only the support of this department or its sender can answer it.',
+        ],
         'delivery' => [
             'header' => '✅ <b>Your service is ready</b>',
             'headerTest' => '🎁 <b>Your test account is ready</b>',
