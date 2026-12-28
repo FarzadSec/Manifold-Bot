@@ -210,6 +210,14 @@ final class ManifoldRetention
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $state = self::decode($row);
             $state['updated_at'] = ManifoldClock::now();
+            $invoice = select('invoice', '*', 'id_invoice', $row['id_invoice'], 'select');
+            // A reseller bot's customer belongs to the reseller: the main bot's offer, code and
+            // buy button are not for them, and that bot has no buy button to answer.
+            if (is_array($invoice) && is_string($invoice['bottype'] ?? null) && $invoice['bottype'] !== '') {
+                $state['done'] = 1;
+                self::save($state);
+                continue;
+            }
             $user = select('user', '*', 'id', $row['id_user'], 'select', ['cache' => false]);
             // Only the latest deleted service of a customer speaks, and only while they
             // have no live service; a blocked or muted customer gets nothing.
@@ -229,7 +237,6 @@ final class ManifoldRetention
                 }
             }
             if ($due !== null) {
-                $invoice = select('invoice', '*', 'id_invoice', $row['id_invoice'], 'select');
                 $invoice = is_array($invoice) ? $invoice : ['id_invoice' => $row['id_invoice'], 'id_user' => $row['id_user'], 'username' => '', 'bottype' => null];
                 $text = ManifoldGrowth::t('winback', ['{name}' => self::h((string) ($user['namecustom'] !== 'none' ? $user['namecustom'] : ''))]);
                 $pct = ManifoldGrowth::int('winback_pct');

@@ -244,6 +244,9 @@ mb_check('renewed service still silent', count($to($c, 3202)) === 0, $show($to($
 // Win-back three days after the deletion, once.
 $c = $run($E + 72 * 3600 + 3 * 86400 + 3600);
 mb_check('win-back after deletion', mb_contains($to($c, 3201), 'جای‌تان خالی'), $show($to($c, 3201)));
+// A reseller bot's customer is the reseller's: the main bot's win-back is not theirs to get.
+mb_check("a reseller bot's service was deleted", mb_mf_client($s12['username']) === null && mb_one('SELECT Status FROM invoice WHERE id_invoice = ?', [$s12['id_invoice']]) === 'removeTime');
+mb_check("no win-back for a reseller bot's customer", count($to($c, 3212)) === 0, $show($to($c, 3212)));
 $c = $run($E + 72 * 3600 + 3 * 86400 + 2 * 3600);
 mb_check('win-back once', !mb_contains($to($c, 3201), 'جای‌تان خالی'));
 
