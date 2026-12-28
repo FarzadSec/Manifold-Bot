@@ -4015,7 +4015,8 @@ elseif ($datain == "systemsms") {
 } elseif (($datain == "discountcode_list" || preg_match('/^discountcode_delete_(\w+)$/', $datain, $dataget)) && $adminrulecheck['rule'] == "administrator") {
     step('home', $from_id);
     if ($datain != "discountcode_list") {
-        $stmt = $pdo->prepare("DELETE FROM giftcodeconsumed WHERE code = :code");
+        // Manifold Bot: only this sell discount's uses; a gift code of the same name keeps its own (P2-06).
+        $stmt = $pdo->prepare("DELETE FROM giftcodeconsumed WHERE code = :code AND (scope = 'sell' OR (scope IS NULL AND code NOT IN (SELECT code FROM discount WHERE code IS NOT NULL)))");
         $stmt->execute([':code' => $dataget[1]]);
         $stmt = $pdo->prepare("DELETE FROM discountsell WHERE codeDiscount = :code");
         $stmt->execute([':code' => $dataget[1]]);

@@ -1733,7 +1733,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $stmt->bindParam(':codeDiscount', $text, PDO::PARAM_STR);
     $stmt->execute();
     $SellDiscountlimit = $stmt->fetch(PDO::FETCH_ASSOC);
-    $stmt = $pdo->prepare("SELECT * FROM giftcodeconsumed WHERE id_user = :from_id AND code = :code");
+    $stmt = $pdo->prepare("SELECT * FROM giftcodeconsumed WHERE id_user = :from_id AND code = :code AND (scope = 'sell' OR scope IS NULL)");
     $stmt->bindParam(':from_id', $from_id, PDO::PARAM_STR);
     $stmt->bindParam(':code', $text, PDO::PARAM_STR);
     $stmt->execute();
@@ -1855,7 +1855,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
             ':agent' => $user['agent']
         ]);
         $SellDiscountlimit = $stmt->fetch(PDO::FETCH_ASSOC);
-        $usedByUser = $pdo->prepare("SELECT COUNT(*) FROM giftcodeconsumed WHERE id_user = ? AND code = ?");
+        $usedByUser = $pdo->prepare("SELECT COUNT(*) FROM giftcodeconsumed WHERE id_user = ? AND code = ? AND (scope = 'sell' OR scope IS NULL)");
         $usedByUser->execute([$from_id, $partsdic[1]]);
         if ($SellDiscountlimit == false || (intval($SellDiscountlimit['time']) != 0 && time() >= intval($SellDiscountlimit['time'])) || $SellDiscountlimit['limitDiscount'] <= $SellDiscountlimit['usedDiscount'] || intval($usedByUser->fetchColumn()) >= intval($SellDiscountlimit['useuser'])) {
             sendmessage($from_id, $textbotlang['users']['Discount']['notAllowed'], null, 'HTML');
@@ -4096,7 +4096,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
             ':agent' => $user['agent']
         ]);
         $discountcode = $stmt->fetch(PDO::FETCH_ASSOC);
-        $usedByUser = $pdo->prepare("SELECT COUNT(*) FROM giftcodeconsumed WHERE id_user = ? AND code = ?");
+        $usedByUser = $pdo->prepare("SELECT COUNT(*) FROM giftcodeconsumed WHERE id_user = ? AND code = ? AND (scope = 'sell' OR scope IS NULL)");
         $usedByUser->execute([$from_id, $partsdic[0]]);
         $previousPurchases = $pdo->prepare("SELECT COUNT(*) FROM invoice WHERE id_user = ? AND name_product != ? AND Status NOT IN ('unpaid', 'Unsuccessful')");
         $previousPurchases->execute([$from_id, $textbotlang['common']['labels']['testServiceName']]);
@@ -4415,7 +4415,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $stmt->bindParam(':codeDiscount', $text, PDO::PARAM_STR);
     $stmt->execute();
     $SellDiscountlimit = $stmt->fetch(PDO::FETCH_ASSOC);
-    $stmt = $pdo->prepare("SELECT * FROM giftcodeconsumed WHERE id_user = :from_id AND code = :code");
+    $stmt = $pdo->prepare("SELECT * FROM giftcodeconsumed WHERE id_user = :from_id AND code = :code AND (scope = 'sell' OR scope IS NULL)");
     $stmt->bindParam(':from_id', $from_id, PDO::PARAM_STR);
     $stmt->bindParam(':code', $text, PDO::PARAM_STR);
     $stmt->execute();
@@ -6027,7 +6027,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         sendmessage($from_id, $textbotlang['users']['Discount']['errorLimitDiscount'], $backuser, 'HTML');
         return;
     }
-    $stmt = $pdo->prepare("SELECT * FROM giftcodeconsumed WHERE id_user = :from_id AND code = :code");
+    $stmt = $pdo->prepare("SELECT * FROM giftcodeconsumed WHERE id_user = :from_id AND code = :code AND (scope = 'gift' OR scope IS NULL)");
     $stmt->bindParam(':from_id', $from_id, PDO::PARAM_STR);
     $stmt->bindParam(':code', $text, PDO::PARAM_STR);
     $stmt->execute();
@@ -6052,7 +6052,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     step('home', $from_id);
     $text_balance_code = sprintf($textbotlang['users']['Discount']['giftcodesuccess'], $get_codesql['price']);
     sendmessage($from_id, $text_balance_code, $keyboard, 'HTML');
-    $stmt = $pdo->prepare("INSERT INTO giftcodeconsumed (id_user, code) VALUES (:id_user, :code)");
+    $stmt = $pdo->prepare("INSERT INTO giftcodeconsumed (id_user, code, scope) VALUES (:id_user, :code, 'gift')");
     $stmt->execute([
         ':id_user' => $from_id,
         ':code' => $text,

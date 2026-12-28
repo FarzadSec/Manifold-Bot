@@ -1081,14 +1081,14 @@ function consumeDiscountCode($code, $userId): bool
     if ($stmt->rowCount() !== 1) {
         return false;
     }
-    $pdo->prepare("INSERT INTO giftcodeconsumed (id_user, code) VALUES (?, ?)")->execute([$userId, $code]);
+    $pdo->prepare("INSERT INTO giftcodeconsumed (id_user, code, scope) VALUES (?, ?, 'sell')")->execute([$userId, $code]);
     return true;
 }
 function releaseDiscountCode($code, $userId): void
 {
     global $pdo;
     $pdo->prepare("UPDATE discountsell SET usedDiscount = CAST(usedDiscount AS UNSIGNED) - 1 WHERE codeDiscount = ? AND CAST(usedDiscount AS UNSIGNED) > 0")->execute([$code]);
-    $pdo->prepare("DELETE FROM giftcodeconsumed WHERE id_user = ? AND code = ? LIMIT 1")->execute([$userId, $code]);
+    $pdo->prepare("DELETE FROM giftcodeconsumed WHERE id_user = ? AND code = ? AND (scope = 'sell' OR scope IS NULL) LIMIT 1")->execute([$userId, $code]);
     clearSelectCache('discountsell');
 }
 function cancelPendingGatewayOrders($id_user): void
