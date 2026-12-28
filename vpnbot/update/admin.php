@@ -92,7 +92,10 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
     }
     $format_price_cart = number_format($Payment_report['price']);
     $Balance_id = select("user", "*", "id", $Payment_report['id_user'], "select");
-    if ($Payment_report['payment_Status'] == "paid" || $Payment_report['payment_Status'] == "reject") {
+    // Manifold Bot: one admin's answer claims the receipt; the others find it answered (P2-08).
+    $claim = $pdo->prepare("UPDATE payment_report SET payment_Status = 'paid' WHERE id_order = ? AND bottype = ? AND payment_Status NOT IN ('paid', 'reject')");
+    $claim->execute([$order_id, $ApiToken]);
+    if ($claim->rowCount() !== 1) {
         telegram('answerCallbackQuery', array(
             'callback_query_id' => $callback_query_id,
             'text' => $textbotlang['Admin']['Payment']['reviewedPayment'],
@@ -144,9 +147,10 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
         ));
         return;
     }
-    update("user", "Processing_value", $Payment_report['id_user'], "id", $from_id);
-    update("user", "Processing_value_one", $id_order, "id", $from_id);
-    if ($Payment_report['payment_Status'] == "reject" || $Payment_report['payment_Status'] == "paid") {
+    // Manifold Bot: one admin's answer claims the receipt; the others find it answered (P2-08).
+    $claim = $pdo->prepare("UPDATE payment_report SET payment_Status = 'reject' WHERE id_order = ? AND bottype = ? AND payment_Status NOT IN ('paid', 'reject')");
+    $claim->execute([$id_order, $ApiToken]);
+    if ($claim->rowCount() !== 1) {
         telegram('answerCallbackQuery', array(
             'callback_query_id' => $callback_query_id,
             'text' => $textbotlang['Admin']['Payment']['reviewedPayment'],
@@ -155,7 +159,8 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
         ));
         return;
     }
-    update("payment_report", "payment_Status", "reject", "id_order", $id_order);
+    update("user", "Processing_value", $Payment_report['id_user'], "id", $from_id);
+    update("user", "Processing_value_one", $id_order, "id", $from_id);
 
     sendmessage($from_id, $textbotlang['Admin']['Payment']['reasonRejecting'], $backadmin, 'HTML');
     step('reject-dec', $from_id);
@@ -326,7 +331,7 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
             ],
         ]
     ]);
-    $userbalance = number_format(json_decode(file_get_contents("data/$id_user/$id_user.json"), true)['Balance']);
+    $userbalance = number_format(ManifoldAgentWallet::balance(__DIR__, $id_user));
     if ($suminvoicemonth == null) {
         $suminvoicemonth = "0";
     }
@@ -366,6 +371,10 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
         sendmessage($from_id, $textbotlang['Admin']['Balance']['invalidPrice'], $backadmin, 'HTML');
         return;
     }
+    if (!ctype_digit((string) $user['Processing_value']) || !is_file(ManifoldAgentWallet::file(__DIR__, $user['Processing_value']))) {
+        sendmessage($from_id, $textbotlang['Admin']['manageUser']['notFound'], $backadmin, 'HTML');
+        return;
+    }
     if ($text > 100000000) {
         sendmessage($from_id, "❌ حداکثر مبلغ 100 میلیون تومان می باشد", $backadmin, 'HTML');
         return;
@@ -378,10 +387,8 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
     $invoice = null;
     $stmt->execute([$user['Processing_value'], $randomString, $dateacc, $text, $payment_Status, $Payment_Method, $invoice, $ApiToken]);
     sendmessage($from_id, $textbotlang['Admin']['manageUser']['addBalanced'], $keyboardadmin, 'html');
-    $userbalance = json_decode(file_get_contents("data/{$user['Processing_value']}/{$user['Processing_value']}.json"), true);
-    $Balance_add_user = $userbalance['Balance'] + $text;
-    $userbalance['Balance'] = $Balance_add_user;
-    file_put_contents("data/{$user['Processing_value']}/{$user['Processing_value']}.json", json_encode($userbalance));
+    // Manifold Bot: changed under the wallet's lock (manifold/src/AgentWallet.php, P2-02).
+    $Balance_add_user = ManifoldAgentWallet::change(__DIR__, $user['Processing_value'], intval($text), null);
     $heibalanceuser = number_format($text, 0);
     $textadd = "💎 کاربر عزیز مبلغ $heibalanceuser تومان به موجودی کیف پول تان اضافه گردید.";
     sendmessage($user['Processing_value'], $textadd, null, 'HTML');
@@ -396,6 +403,10 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
         sendmessage($from_id, $textbotlang['Admin']['Balance']['invalidPrice'], $backadmin, 'HTML');
         return;
     }
+    if (!ctype_digit((string) $user['Processing_value']) || !is_file(ManifoldAgentWallet::file(__DIR__, $user['Processing_value']))) {
+        sendmessage($from_id, $textbotlang['Admin']['manageUser']['notFound'], $backadmin, 'HTML');
+        return;
+    }
     if ($text > 100000000) {
         sendmessage($from_id, "❌ حداکثر مبلغ 100 میلیون تومان می باشد", $backadmin, 'HTML');
         return;
@@ -408,10 +419,8 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
     $invoice = null;
     $stmt->execute([$user['Processing_value'], $randomString, $dateacc, $text, $payment_Status, $Payment_Method, $invoice, $ApiToken]);
     sendmessage($from_id, $textbotlang['Admin']['manageUser']['lowBalanced'], $keyboardadmin, 'html');
-    $userbalance = json_decode(file_get_contents("data/{$user['Processing_value']}/{$user['Processing_value']}.json"), true);
-    $Balance_add_user = intval($userbalance['Balance']) - intval($text);
-    $userbalance['Balance'] = $Balance_add_user;
-    file_put_contents("data/{$user['Processing_value']}/{$user['Processing_value']}.json", json_encode($userbalance));
+    // Manifold Bot: changed under the wallet's lock (manifold/src/AgentWallet.php, P2-02).
+    $Balance_add_user = ManifoldAgentWallet::change(__DIR__, $user['Processing_value'], -intval($text), null);
     $lowbalanceuser = number_format($text, 0);
     $textkam = "❌ کاربر عزیز مبلغ $lowbalanceuser تومان از  موجودی کیف پول تان کسر گردید.";
     sendmessage($user['Processing_value'], $textkam, null, 'HTML');

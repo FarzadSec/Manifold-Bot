@@ -109,6 +109,19 @@ if ($adminrulecheck['rule'] != "administrator") {
     if (!$isLimitedRoleAllowed) {
         return;
     }
+    // Manifold Bot: free time and volume, taking a service off the panel and deleting its
+    // invoice also need the Seller role, as a refund does (P2-03).
+    $needsSeller = preg_match('/(extendadmin_|confirmserivceadmin-|removeservice-|removefull-|confirmremovefulls-)/', $datain)
+        || ($datain == "" && (in_array($user['step'], ["gettimecustomvolomforextendadmin", "getvolumecustomuserforextendadmin"], true) || str_starts_with($text, "/extend ")));
+    if ($needsSeller && $adminrulecheck['rule'] != "Seller") {
+        if ($callback_query_id) {
+            telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $textbotlang['manifold']['security']['roleTooLow'], 'show_alert' => true]);
+        } else {
+            sendmessage($from_id, $textbotlang['manifold']['security']['roleTooLow'], $keyboardadmin, 'HTML');
+            step('home', $from_id);
+        }
+        return;
+    }
 }
 // Manifold Bot: the Manifold settings pages handle their own buttons and steps.
 if ((include __DIR__ . '/manifold/admin.php') === true) {
@@ -1160,7 +1173,7 @@ elseif ($datain == "systemsms") {
             "id_message" => $message_id['result']['message_id']
         ));
         file_put_contents("cronbot/users.json", $userlist);
-        file_put_contents('cronbot/info', $dataunpin);
+        file_put_contents('cronbot/info.json', $dataunpin);
     } elseif ($typeservice == "sendmessage") {
         if ($agent == "all") {
             if ($typeusermessage == "all") {
@@ -1221,7 +1234,7 @@ elseif ($datain == "systemsms") {
             "btnmessage" => $userdata['btntypemessage']
         ));
         file_put_contents("cronbot/users.json", $userslist);
-        file_put_contents('cronbot/info', $data);
+        file_put_contents('cronbot/info.json', $data);
     } elseif ($typeservice == "forwardmessage") {
         if ($agent == "all") {
             if ($typeusermessage == "all") {
@@ -1281,7 +1294,7 @@ elseif ($datain == "systemsms") {
             "pingmessage" => $userdata['typepinmessage'],
         ));
         file_put_contents("cronbot/users.json", $userslist);
-        file_put_contents('cronbot/info', $data);
+        file_put_contents('cronbot/info.json', $data);
     } elseif ($typeservice == "xdaynotmessage") {
         $timedaystamp = intval($userdata['daynoyuse']) * 86400;
         $timenouser = time() - $timedaystamp;
@@ -1319,14 +1332,14 @@ elseif ($datain == "systemsms") {
             "btnmessage" => $userdata['btntypemessage']
         ));
         file_put_contents("cronbot/users.json", $userslist);
-        file_put_contents('cronbot/info', $data);
+        file_put_contents('cronbot/info.json', $data);
     }
 } elseif ($datain == "cancel_sendmessage") {
     if (is_file('cronbot/users.json')) {
         unlink('cronbot/users.json');
     }
-    if (is_file('cronbot/info')) {
-        unlink('cronbot/info');
+    if (is_file('cronbot/info.json')) {
+        unlink('cronbot/info.json');
     }
     deletemessage($from_id, $message_id);
     sendmessage($from_id, $textbotlang['Admin']['messageBulk']['canceled'], null, 'HTML');
@@ -2208,7 +2221,7 @@ elseif ($datain == "systemsms") {
             "btnmessage" => "start"
         ));
         file_put_contents("cronbot/users.json", json_encode($Balance_user));
-        file_put_contents('cronbot/info', $data);
+        file_put_contents('cronbot/info.json', $data);
     }
 } elseif ($datain == "searchuser") {
     sendmessage($from_id, $textbotlang['Admin']['manageUser']['getIdUserUnblock'], $backadmin, 'HTML');
@@ -3722,7 +3735,9 @@ elseif ($datain == "systemsms") {
 
     $iduser = $dataget[1];
     update("user", "Processing_value", $iduser, "id", $from_id);
-    update("user", "User_Status", "block", "id", $iduser);
+    // Manifold Bot: a blocked customer's Mini App session ends (P2-09).
+    $pdo->prepare("UPDATE user SET User_Status = 'block', token = NULL, token_expire = NULL WHERE id = ?")->execute([$iduser]);
+    clearSelectCache('user');
     sendmessage($from_id, $textbotlang['Admin']['manageUser']['blockUser'], $backadmin, 'HTML');
     step('adddecriptionblock', $from_id);
     $textblok = sprintf($textbotlang['Admin']['reportgroup']['userBlocked'], $iduser, $from_id);
@@ -4002,7 +4017,8 @@ elseif ($datain == "systemsms") {
 } elseif (($datain == "discountcode_list" || preg_match('/^discountcode_delete_(\w+)$/', $datain, $dataget)) && $adminrulecheck['rule'] == "administrator") {
     step('home', $from_id);
     if ($datain != "discountcode_list") {
-        $stmt = $pdo->prepare("DELETE FROM giftcodeconsumed WHERE code = :code");
+        // Manifold Bot: only this sell discount's uses; a gift code of the same name keeps its own (P2-06).
+        $stmt = $pdo->prepare("DELETE FROM giftcodeconsumed WHERE code = :code AND (scope = 'sell' OR (scope IS NULL AND code NOT IN (SELECT code FROM discount WHERE code IS NOT NULL)))");
         $stmt->execute([':code' => $dataget[1]]);
         $stmt = $pdo->prepare("DELETE FROM discountsell WHERE codeDiscount = :code");
         $stmt->execute([':code' => $dataget[1]]);
@@ -7041,18 +7057,13 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
         sendmessage($from_id, $textbotlang['Admin']['manageUser']['transferSameUser'], $keyboardadmin, 'HTML');
         return;
     }
+    // Manifold Bot: one transfer for the bot and the admin API (manifold/src/AccountTransfer.php, P2-07).
+    if (!ManifoldAccountTransfer::transfer($user['Processing_value'], $text)) {
+        sendmessage($from_id, $textbotlang['Admin']['notUser'], $keyboardadmin, 'HTML');
+        step("home", $from_id);
+        return;
+    }
     sendmessage($from_id, $textbotlang['Admin']['manageUser']['transferDone'], $keyboardadmin, 'HTML');
-    $targetBalance = intval(select("user", "Balance", "id", $text, "select")['Balance'] ?? 0);
-    $stmt = $pdo->prepare("DELETE FROM user WHERE id = :id_user");
-    $stmt->bindParam(':id_user', $text, PDO::PARAM_STR);
-    $stmt->execute();
-    update("user", "id", $text, "id", $user['Processing_value']);
-    update("payment_report", "id_user", $text, "id_user", $user['Processing_value']);
-    update("invoice", "id_user", $text, "id_user", $user['Processing_value']);
-    update("support_message", "iduser", $text, "iduser", $user['Processing_value']);
-    update("service_other", "id_user", $text, "id_user", $user['Processing_value']);
-    update("giftcodeconsumed", "id_user", $text, "id_user", $user['Processing_value']);
-    addBalance($text, $targetBalance);
     step("home", $from_id);
 } elseif ($text == $textbotlang['keyboard']['qrBackground']) {
     sendmessage($from_id, $textbotlang['Admin']['managepanel']['askQrBackground'], $backadmin, 'HTML');
@@ -7532,7 +7543,7 @@ elseif ($text == $textbotlang['keyboard']['hidePanelForUser'] && $adminrulecheck
     sendmessage($from_id, $textbotlang['Admin']['Product']['updated'], $shopkeyboard, 'HTML');
     step('home', $from_id);
 } elseif (preg_match('/extendadmin_(\w+)/', $datain, $dataget) || strpos($text, "/extend ") !== false) {
-    if ($text[0] == "/") {
+    if (str_starts_with($text, "/")) {
         $usernameconfig = explode(" ", $text)[1];
         $id_invoice = select("invoice", "id_invoice", "username", $usernameconfig, 'select');
         if ($id_invoice == false) {
@@ -8907,14 +8918,14 @@ if ($datain == "settimecornday" && $adminrulecheck['rule'] == "administrator") {
     $stmt = $pdo->prepare("SELECT username FROM invoice WHERE  (status = 'active' OR status = 'end_of_time'  OR status = 'end_of_volume' OR status = 'sendedwarn' OR Status = 'send_on_hold') AND Service_location = :mp24 AND name_product != :mp25");
     $stmt->execute([':mp24' => $userdata['name_panel'], ':mp25' => $textbotlang['common']['labels']['testServiceName']]);
     $userslist = json_encode($stmt->fetchAll());
-    file_put_contents('cronbot/gift', json_encode($userdata));
+    file_put_contents('cronbot/gift.json', json_encode($userdata));
     file_put_contents('cronbot/username.json', $userslist);
 } elseif ($datain == "cancel_gift") {
     if (is_file('cronbot/username.json')) {
         unlink('cronbot/username.json');
     }
-    if (is_file('cronbot/gift')) {
-        unlink('cronbot/gift');
+    if (is_file('cronbot/gift.json')) {
+        unlink('cronbot/gift.json');
     }
     deletemessage($from_id, $message_id);
     sendmessage($from_id, $textbotlang['Admin']['gift']['canceled'], null, 'HTML');

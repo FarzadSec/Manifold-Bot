@@ -1,9 +1,10 @@
 <?php
+// Manifold Bot: service names are encoded where they go into an address (P1-06).
 #-----------------------------#
 function getuser_rebecca($username_account, $location)
 {
     $panel = select("marzban_panel", "*", "name_panel", $location, "select");
-    $url = $panel['url_panel'] . '/api/user/' . $username_account;
+    $url = $panel['url_panel'] . '/api/user/' . rawurlencode($username_account);
     $req = new CurlRequest($url);
     $req->setHeaders(array('accept: application/json'));
     $req->setBearerToken($panel['password_panel']);
@@ -14,7 +15,7 @@ function getuser_rebecca($username_account, $location)
 function ResetUserDataUsage_rebecca($username_account, $location)
 {
     $panel = select("marzban_panel", "*", "name_panel", $location, "select");
-    $url = $panel['url_panel'] . '/api/user/' . $username_account . '/reset';
+    $url = $panel['url_panel'] . '/api/user/' . rawurlencode($username_account) . '/reset';
     $req = new CurlRequest($url);
     $req->setHeaders(array('accept: application/json'));
     $req->setBearerToken($panel['password_panel']);
@@ -24,7 +25,7 @@ function ResetUserDataUsage_rebecca($username_account, $location)
 function revoke_sub_rebecca($username_account, $location)
 {
     $panel = select("marzban_panel", "*", "name_panel", $location, "select");
-    $url = $panel['url_panel'] . '/api/user/' . $username_account . '/revoke_sub';
+    $url = $panel['url_panel'] . '/api/user/' . rawurlencode($username_account) . '/revoke_sub';
     $req = new CurlRequest($url);
     $req->setHeaders(array('accept: application/json'));
     $req->setBearerToken($panel['password_panel']);
@@ -92,7 +93,7 @@ function Get_System_Stats_rebecca($location)
 function removeuser_rebecca($location, $username_account)
 {
     $panel = select("marzban_panel", "*", "name_panel", $location, "select");
-    $url = $panel['url_panel'] . '/api/user/' . $username_account;
+    $url = $panel['url_panel'] . '/api/user/' . rawurlencode($username_account);
     $req = new CurlRequest($url);
     $req->setHeaders(array('accept: application/json'));
     $req->setBearerToken($panel['password_panel']);
@@ -104,7 +105,7 @@ function Modifyuser_rebecca($location, $username_account, array $data)
 {
     $panel = select("marzban_panel", "*", "name_panel", $location, "select");
     $payload = json_encode($data);
-    $url = $panel['url_panel'] . '/api/user/' . $username_account;
+    $url = $panel['url_panel'] . '/api/user/' . rawurlencode($username_account);
     $req = new CurlRequest($url);
     $req->setHeaders(array(
         'accept: application/json',

@@ -42,7 +42,13 @@ function telegram($method, $datas = [],$botToken = null)
     if (curl_error($ch)) {
         var_dump(curl_error($ch));
     } else {
-        return json_decode($res,true);
+        $response = json_decode($res, true);
+        // Manifold Bot: HTML Telegram cannot parse goes again as plain text, not lost (P1-02).
+        if (is_array($response) && ManifoldTelegramHtml::isParseError($response) && ($plain = ManifoldTelegramHtml::plainRetry($datas)) !== null) {
+            error_log(json_encode($response));
+            return telegram($method, $plain, $botToken);
+        }
+        return $response;
     }
 }
 function sendmessage($chat_id,$text,$keyboard,$parse_mode){

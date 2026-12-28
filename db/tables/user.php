@@ -38,6 +38,7 @@ return [
         status_cron VARCHAR(20) NULL DEFAULT '1',
         expire VARCHAR(100) NULL,
         token VARCHAR(100) NULL,
+        token_expire INT NULL,
         lang VARCHAR(5) NULL DEFAULT 'fa'
         SQL,
     'columns' => [
@@ -68,6 +69,8 @@ return [
         ['status_cron', '1', 'VARCHAR(20)'],
         ['expire', null, 'VARCHAR(100)'],
         ['token', null, 'VARCHAR(100)'],
+        // Manifold Bot: when the Mini App session in token ends (api/verify.php, P2-09).
+        ['token_expire', null, 'INT NULL'],
         ['lang', 'fa', 'varchar(5)'],
         ['low_balance_alert_sent', '0', 'TINYINT(1)'],
     ],

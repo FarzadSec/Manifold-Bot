@@ -5,20 +5,24 @@ require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../botapi.php';
 require_once __DIR__ . '/../function.php';
 $textbotlang = languagechange();
-if(!is_file('info'))return;
+// Manifold Bot: the job file has an extension .htaccess denies; one an older version left is taken over (P2-05).
+if (is_file('info') && !is_file('info.json')) {
+    rename('info', 'info.json');
+}
+if(!is_file('info.json'))return;
 if(!is_file('users.json'))return;
 
 
 $userid = json_decode(file_get_contents('users.json'));
-if(is_file('info')){
-$info = json_decode(file_get_contents('info'),true);
+if(is_file('info.json')){
+$info = json_decode(file_get_contents('info.json'),true);
 }
 $count = 0;
 if(count($userid) == 0){
     if(isset($info['id_admin'])){
     deletemessage($info['id_admin'], $info['id_message']);
     sendmessage($info['id_admin'], $textbotlang['Admin']['messageBulk']['done'], null, 'HTML');
-    unlink('info');
+    unlink('info.json');
     unlink('users.json');
     }
     return;

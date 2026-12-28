@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../../config.php';
 require_once __DIR__ . '/../../request.php';
+// Manifold Bot: ids are encoded where they go into an address (P1-06).
 #-----------------------------#
 function getdatauser($username, $location)
 {
@@ -67,7 +68,7 @@ function updateuserhi($username, $location, array $data)
     if (!is_array($paneldata) || empty($paneldata['uuid'])) {
         return ['status' => null, 'body' => null, 'error' => 'user not found on panel'];
     }
-    $url = $marzban_list_get['url_panel'] . '/api/v2/admin/user/' . $paneldata['uuid'] . "/";
+    $url = $marzban_list_get['url_panel'] . '/api/v2/admin/user/' . rawurlencode($paneldata['uuid']) . "/";
     $payload = json_encode($data, true);
     $headers = array(
         'Accept: application/json',
@@ -83,7 +84,7 @@ function updateuserhi($username, $location, array $data)
 function removeuserhi($location, $uuid)
 {
     $marzban_list_get = select("marzban_panel", "*", "name_panel", $location, "select");
-    $url = $marzban_list_get['url_panel'] . "/api/v2/admin/user/$uuid/";
+    $url = $marzban_list_get['url_panel'] . '/api/v2/admin/user/' . rawurlencode($uuid) . '/';
     $headers = array(
         'Accept: application/json',
         'Content-Type: application/json',

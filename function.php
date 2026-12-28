@@ -775,6 +775,20 @@ function invoiceBelongsToUser($invoice, $userId)
 {
     return is_array($invoice) && isset($invoice['id_user']) && (string) $invoice['id_user'] === (string) $userId;
 }
+// Manifold Bot: who may answer a support ticket (P1-01): its department's support account
+// or an admin; and who may reply in it: the customer who opened it.
+function ticketBelongsToSupport($ticket, $userId, $adminIds)
+{
+    if (!is_array($ticket) || !isset($ticket['idsupport'])) {
+        return false;
+    }
+    return (string) $ticket['idsupport'] === (string) $userId
+        || in_array((string) $userId, array_map('strval', (array) $adminIds), true);
+}
+function ticketBelongsToCustomer($ticket, $userId)
+{
+    return is_array($ticket) && isset($ticket['iduser']) && (string) $ticket['iduser'] === (string) $userId;
+}
 function cubepayFeeValue()
 {
     $raw = config_get('pay', "feeternado") ?? '0';
@@ -1067,14 +1081,14 @@ function consumeDiscountCode($code, $userId): bool
     if ($stmt->rowCount() !== 1) {
         return false;
     }
-    $pdo->prepare("INSERT INTO giftcodeconsumed (id_user, code) VALUES (?, ?)")->execute([$userId, $code]);
+    $pdo->prepare("INSERT INTO giftcodeconsumed (id_user, code, scope) VALUES (?, ?, 'sell')")->execute([$userId, $code]);
     return true;
 }
 function releaseDiscountCode($code, $userId): void
 {
     global $pdo;
     $pdo->prepare("UPDATE discountsell SET usedDiscount = CAST(usedDiscount AS UNSIGNED) - 1 WHERE codeDiscount = ? AND CAST(usedDiscount AS UNSIGNED) > 0")->execute([$code]);
-    $pdo->prepare("DELETE FROM giftcodeconsumed WHERE id_user = ? AND code = ? LIMIT 1")->execute([$userId, $code]);
+    $pdo->prepare("DELETE FROM giftcodeconsumed WHERE id_user = ? AND code = ? AND (scope = 'sell' OR scope IS NULL) LIMIT 1")->execute([$userId, $code]);
     clearSelectCache('discountsell');
 }
 function cancelPendingGatewayOrders($id_user): void
@@ -1386,7 +1400,7 @@ function DirectPayment($order_id, $image = 'images.jpg')
         }
         if ($Payment_report['Payment_Method'] == "cart to cart" or $Payment_report['Payment_Method'] == "arze digital offline") {
             update("invoice", "Status", "active", "id_invoice", $get_invoice['id_invoice']);
-            $textconfrom = sprintf($textbotlang['Admin']['reportgroup']['paymentConfirmedService'], $username_ac, $get_invoice['Service_location'], $Balance_id['id'], $Payment_report['id_order'], $Balance_id['username'], $Balance_id['Balance'], $format_price_cart, $Payment_report['dec_not_confirmed']);
+            $textconfrom = sprintf($textbotlang['Admin']['reportgroup']['paymentConfirmedService'], $username_ac, $get_invoice['Service_location'], $Balance_id['id'], $Payment_report['id_order'], $Balance_id['username'], $Balance_id['Balance'], $format_price_cart, tgHtml($Payment_report['dec_not_confirmed']));
             if (!isTelegramChatIdEmpty($from_id) && intval($message_id) != 0) {
                 Editmessagetext($from_id, $message_id, $textconfrom, $Confirm_pay);
             }
@@ -1491,7 +1505,7 @@ function DirectPayment($order_id, $image = 'images.jpg')
         update("invoice", "Status", "active", "id_invoice", $nameloc['id_invoice']);
         if ($Payment_report['Payment_Method'] == "cart to cart" or $Payment_report['Payment_Method'] == "arze digital offline") {
 
-            $textconfrom = sprintf($textbotlang['Admin']['reportgroup']['paymentConfirmedRenew'], $usernamepanel, $prodcut['name_product'], $nameloc['Service_location'], $Balance_id['id'], $Payment_report['id_order'], $Balance_id['username'], $Balance_id['Balance'], $format_price_cart, $Payment_report['dec_not_confirmed']);
+            $textconfrom = sprintf($textbotlang['Admin']['reportgroup']['paymentConfirmedRenew'], $usernamepanel, $prodcut['name_product'], $nameloc['Service_location'], $Balance_id['id'], $Payment_report['id_order'], $Balance_id['username'], $Balance_id['Balance'], $format_price_cart, tgHtml($Payment_report['dec_not_confirmed']));
             if (!isTelegramChatIdEmpty($from_id) && intval($message_id) != 0) {
                 Editmessagetext($from_id, $message_id, $textconfrom, $Confirm_pay);
             }
@@ -1615,7 +1629,7 @@ function DirectPayment($order_id, $image = 'images.jpg')
         $Payment_report['price'] = number_format($Payment_report['price'], 0);
         $format_price_cart = $Payment_report['price'];
         if ($Payment_report['Payment_Method'] == "cart to cart" or $Payment_report['Payment_Method'] == "arze digital offline") {
-            $textconfrom = sprintf($textbotlang['Admin']['reportgroup']['newPaymentBalanceFn'], $Balance_id['id'], $Payment_report['id_order'], $Balance_id['username'], $format_price_cart, $Balance_id['Balance'], $Payment_report['dec_not_confirmed']);
+            $textconfrom = sprintf($textbotlang['Admin']['reportgroup']['newPaymentBalanceFn'], $Balance_id['id'], $Payment_report['id_order'], $Balance_id['username'], $format_price_cart, $Balance_id['Balance'], tgHtml($Payment_report['dec_not_confirmed']));
             if (!isTelegramChatIdEmpty($from_id) && intval($message_id) != 0) {
                 Editmessagetext($from_id, $message_id, $textconfrom, $Confirm_pay);
             }
@@ -2496,7 +2510,8 @@ function qrTempPath($filename)
     if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
         $dir = sys_get_temp_dir();
     }
-    return rtrim($dir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . ltrim($filename, DIRECTORY_SEPARATOR);
+    // Manifold Bot: only the file's own name; "../" in it stays in this folder (P1-05).
+    return rtrim($dir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . basename(str_replace('\\', '/', (string) $filename));
 }
 function sanitize_recursive(array $data): array
 {

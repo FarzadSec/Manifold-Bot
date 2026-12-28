@@ -394,33 +394,7 @@ if ($user['joinchannel'] != "active") {
                 'show_alert' => true,
                 'cache_time' => 5,
             ]);
-            $partsaffiliates = explode("_", $user['Processing_value_four']);
-            if ($partsaffiliates[0] == "affiliates") {
-                $affiliatesid = $partsaffiliates[1];
-                if (!rowExists("user", "id", $affiliatesid)) {
-                    sendmessage($from_id, $textbotlang['users']['affiliates']['affiliatesidyou'], null, 'html');
-                    return;
-                }
-                if ($affiliatesid == $from_id) {
-                    sendmessage($from_id, $textbotlang['users']['affiliates']['invalidaffiliates'], null, 'html');
-                    return;
-                }
-                $marzbanDiscountaffiliates = select("affiliates", "*", null, null, "select");
-                $useraffiliates = select("user", "*", 'id', $affiliatesid, "select");
-                // Manifold Bot: by default the gift is paid on the friend's first purchase (manifold/src/Referral.php).
-                if ($marzbanDiscountaffiliates['Discount'] == "onDiscountaffiliates" && !ManifoldReferral::purchaseMode()) {
-                    $marzbanDiscountaffiliates = select("affiliates", "*", null, null, "select");
-                    $Balance_add_user = $useraffiliates['Balance'] + $marzbanDiscountaffiliates['price_Discount'];
-                    addBalance($affiliatesid, $marzbanDiscountaffiliates['price_Discount']);
-                    $addbalancediscount = number_format($marzbanDiscountaffiliates['price_Discount'], 0);
-                    sendmessage($affiliatesid, strtr($textbotlang['users']['affiliates']['balanceGift'], ['{addbalancediscount}' => $addbalancediscount, '{from_id}' => $from_id]), null, 'html');
-                }
-                sendmessage($from_id, $textbotlang['users']['text_start'], $keyboard, 'html');
-                $addcountaffiliates = intval($useraffiliates['affiliatescount']) + 1;
-                update("user", "affiliates", $affiliatesid, "id", $from_id);
-                update("user", "Processing_value_four", "none", "id", $from_id);
-                update("user", "affiliatescount", $addcountaffiliates, "id", $affiliatesid);
-            }
+            // Manifold Bot: no referral is taken from here; it comes only from /start (P1-04).
             return;
         }
         if (count($channels) != 0 && !in_array($from_id, $admin_ids)) {
@@ -1759,7 +1733,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $stmt->bindParam(':codeDiscount', $text, PDO::PARAM_STR);
     $stmt->execute();
     $SellDiscountlimit = $stmt->fetch(PDO::FETCH_ASSOC);
-    $stmt = $pdo->prepare("SELECT * FROM giftcodeconsumed WHERE id_user = :from_id AND code = :code");
+    $stmt = $pdo->prepare("SELECT * FROM giftcodeconsumed WHERE id_user = :from_id AND code = :code AND (scope = 'sell' OR scope IS NULL)");
     $stmt->bindParam(':from_id', $from_id, PDO::PARAM_STR);
     $stmt->bindParam(':code', $text, PDO::PARAM_STR);
     $stmt->execute();
@@ -1881,7 +1855,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
             ':agent' => $user['agent']
         ]);
         $SellDiscountlimit = $stmt->fetch(PDO::FETCH_ASSOC);
-        $usedByUser = $pdo->prepare("SELECT COUNT(*) FROM giftcodeconsumed WHERE id_user = ? AND code = ?");
+        $usedByUser = $pdo->prepare("SELECT COUNT(*) FROM giftcodeconsumed WHERE id_user = ? AND code = ? AND (scope = 'sell' OR scope IS NULL)");
         $usedByUser->execute([$from_id, $partsdic[1]]);
         if ($SellDiscountlimit == false || (intval($SellDiscountlimit['time']) != 0 && time() >= intval($SellDiscountlimit['time'])) || $SellDiscountlimit['limitDiscount'] <= $SellDiscountlimit['usedDiscount'] || intval($usedByUser->fetchColumn()) >= intval($SellDiscountlimit['useuser'])) {
             sendmessage($from_id, $textbotlang['users']['Discount']['notAllowed'], null, 'HTML');
@@ -3431,7 +3405,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     if ($video) {
         sendvideo($departeman['idsupport'], $videoid, null);
     }
-    $textsuppoer = sprintf($textbotlang['Admin']['reportgroup']['supportMessage'], $from_id, $from_id, $timejalali, $username, $departeman['name_departman'], $text, $caption);
+    $textsuppoer = sprintf($textbotlang['Admin']['reportgroup']['supportMessage'], $from_id, $from_id, $timejalali, $username, $departeman['name_departman'], tgHtml($text), tgHtml($caption));
     $Response = json_encode([
         'inline_keyboard' => [
             [
@@ -3446,6 +3420,11 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
 } elseif (preg_match('/Responsesupport_(\w+)/', $datain, $dataget)) {
     $idtraking = $dataget[1];
     $trakingdetail = select("support_message", "*", "Tracking", $idtraking);
+    // Manifold Bot: only the department's support or an admin answers a ticket (P1-01).
+    if (!ticketBelongsToSupport($trakingdetail, $from_id, $admin_ids)) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $textbotlang['manifold']['security']['ticketNotYours'], 'show_alert' => true]);
+        return;
+    }
     if ($trakingdetail['status'] == "Answered") {
         sendmessage($from_id, $textbotlang['Admin']['messageBulk']['answeredByOther'], null, 'HTML');
         return;
@@ -3455,10 +3434,14 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     step("getextsupport", $from_id);
 } elseif ($user['step'] == "getextsupport") {
     $trakingdetail = select("support_message", "*", "Tracking", $user['Processing_value']);
+    if (!ticketBelongsToSupport($trakingdetail, $from_id, $admin_ids)) {
+        step("home", $from_id);
+        return;
+    }
     $time = date('Y/m/d H:i:s');
     update("support_message", "status", "Answered", "Tracking", $user['Processing_value']);
     update("support_message", "result", $text, "Tracking", $user['Processing_value']);
-    $textSendAdminToUser = sprintf($textbotlang['users']['support']['messageFromAdmin'], $text);
+    $textSendAdminToUser = sprintf($textbotlang['users']['support']['messageFromAdmin'], tgHtml($text));
     $Response = json_encode([
         'inline_keyboard' => [
             [
@@ -3471,12 +3454,20 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     step("home", $from_id);
 } elseif (preg_match('/Responsesusera_(\w+)/', $datain, $dataget)) {
     $idtraking = $dataget[1];
+    // Manifold Bot: only the customer who opened the ticket replies in it (P1-01).
+    if (!ticketBelongsToCustomer(select("support_message", "*", "Tracking", $idtraking), $from_id)) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $textbotlang['manifold']['security']['ticketNotYours'], 'show_alert' => true]);
+        return;
+    }
     sendmessage($from_id, $textbotlang['users']['support']['sendMessageText'], $backuser, 'HTML');
     update("user", "Processing_value", $idtraking, "id", $from_id);
     step("getextuserfors", $from_id);
 } elseif ($user['step'] == "getextuserfors") {
     $trakingdetail = select("support_message", "*", "Tracking", $user['Processing_value']);
     step("home", $from_id);
+    if (!ticketBelongsToCustomer($trakingdetail, $from_id)) {
+        return;
+    }
     $time = date('Y/m/d H:i:s');
     $timejalali = jdate('Y/m/d H:i:s');
     Editmessagetext($from_id, $message_id, $text_inline, json_encode(['inline_keyboard' => []]));
@@ -3491,7 +3482,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $stmt->bindParam(':time', $time);
     $stmt->bindParam(':status', $status);
     $stmt->execute();
-    $textsuppoer = sprintf($textbotlang['Admin']['reportgroup']['supportMessage2'], $from_id, $from_id, $timejalali, $username, $trakingdetail['name_departman'], $text);
+    $textsuppoer = sprintf($textbotlang['Admin']['reportgroup']['supportMessage2'], $from_id, $from_id, $timejalali, $username, $trakingdetail['name_departman'], tgHtml($text));
     $Response = json_encode([
         'inline_keyboard' => [
             [
@@ -4105,7 +4096,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
             ':agent' => $user['agent']
         ]);
         $discountcode = $stmt->fetch(PDO::FETCH_ASSOC);
-        $usedByUser = $pdo->prepare("SELECT COUNT(*) FROM giftcodeconsumed WHERE id_user = ? AND code = ?");
+        $usedByUser = $pdo->prepare("SELECT COUNT(*) FROM giftcodeconsumed WHERE id_user = ? AND code = ? AND (scope = 'sell' OR scope IS NULL)");
         $usedByUser->execute([$from_id, $partsdic[0]]);
         $previousPurchases = $pdo->prepare("SELECT COUNT(*) FROM invoice WHERE id_user = ? AND name_product != ? AND Status NOT IN ('unpaid', 'Unsuccessful')");
         $previousPurchases->execute([$from_id, $textbotlang['common']['labels']['testServiceName']]);
@@ -4158,6 +4149,14 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $stmt = $pdo->prepare("INSERT IGNORE INTO invoice (id_user, id_invoice, username,time_sell, Service_location, name_product, price_product, Volume, Service_time,Status,note,refral,notifctions,discount_code) VALUES (?,  ?, ?, ?, ?, ?, ?,?,?,?,?,?,?,?)");
     $Status = "unpaid";
     $stmt->execute([$from_id, $randomString, $username_ac, $date, $marzban_list_get['name_panel'], $info_product['name_product'], $priceproduct, $info_product['Volume_constraint'], $info_product['Service_time'], $Status, $userdate['nameconfig'] ?? null, $user['affiliates'], $notifctions, $discountApplied]);
+    // Manifold Bot: the invoice claims the service name; a purchase that lost it starts over (P1-03).
+    if ($stmt->rowCount() !== 1) {
+        if ($discountApplied !== null) {
+            releaseDiscountCode($discountApplied, $from_id);
+        }
+        sendmessage($from_id, $textbotlang['users']['sell']['restartProcess'], null, 'HTML');
+        return;
+    }
     if ($priceproduct > $user['Balance'] && $user['agent'] != "n2" && intval($priceproduct) != 0) {
         $marzbandirectpay = config_get('shop', "statusdirectpabuy");
         $Balance_prim = $priceproduct - $user['Balance'];
@@ -4249,7 +4248,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         step('home', $from_id);
         return;
     }
-    update("invoice", "Status", "active", "username", $username_ac);
+    update("invoice", "Status", "active", "id_invoice", $randomString);
     $output_config_link = "";
     $config = "";
     $output_config_link = $marzban_list_get['sublink'] == "onsublink" ? $dataoutput['subscription_url'] : "";
@@ -4416,7 +4415,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $stmt->bindParam(':codeDiscount', $text, PDO::PARAM_STR);
     $stmt->execute();
     $SellDiscountlimit = $stmt->fetch(PDO::FETCH_ASSOC);
-    $stmt = $pdo->prepare("SELECT * FROM giftcodeconsumed WHERE id_user = :from_id AND code = :code");
+    $stmt = $pdo->prepare("SELECT * FROM giftcodeconsumed WHERE id_user = :from_id AND code = :code AND (scope = 'sell' OR scope IS NULL)");
     $stmt->bindParam(':from_id', $from_id, PDO::PARAM_STR);
     $stmt->bindParam(':code', $text, PDO::PARAM_STR);
     $stmt->execute();
@@ -5814,7 +5813,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $service_order = $payment_order['service'];
     $service_value = $service_order ? json_decode($service_order['value'], true) : [];
     if ($get_invoice) {
-        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentService'], $get_invoice['username'], $get_invoice['name_product'], $get_invoice['Volume'], $get_invoice['Service_time'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, $caption, $text);
+        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentService'], $get_invoice['username'], $get_invoice['name_product'], $get_invoice['Volume'], $get_invoice['Service_time'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, tgHtml($caption), tgHtml($text));
     } elseif ($service_order && $service_order['type'] == "extend_user") {
         $usernamepanel = $service_order['username'];
         $service_other = $service_value;
@@ -5855,18 +5854,18 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
                 ]
             ]
         ]);
-        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentRenew'], $usernamepanel, $prodcut['name_product'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, $caption, $text);
+        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentRenew'], $usernamepanel, $prodcut['name_product'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, tgHtml($caption), tgHtml($text));
     } elseif ($service_order && $service_order['type'] == "extra_user") {
         $usernamepanel = $service_order['username'];
         $volumes = $service_value['volume_value'];
-        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentExtraVolume'], $usernamepanel, $volumes, $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, $caption, $text);
+        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentExtraVolume'], $usernamepanel, $volumes, $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, tgHtml($caption), tgHtml($text));
     } elseif ($service_order && $service_order['type'] == "extra_time_user") {
         $usernamepanel = $service_order['username'];
         $time = $service_value['day'];
-        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentExtraTime'], $usernamepanel, $time, $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, $caption, $text);
+        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentExtraTime'], $usernamepanel, $time, $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, tgHtml($caption), tgHtml($text));
     } else {
 
-        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentBalance'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, $caption, $text);
+        $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentBalance'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $Paymentusercount, $format_price_cart, tgHtml($caption), tgHtml($text));
     }
     foreach ($admin_ids as $id_admin) {
         $adminrulecheck = select("admin", "*", "id_admin", $id_admin, "select");
@@ -5992,14 +5991,14 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
             telegram('senddocument', [
                 'chat_id' => $id_admin,
                 'document' => $fileid,
-                'caption' => $caption,
+                'caption' => tgHtml($caption),
                 'parse_mode' => "HTML",
             ]);
         } else {
             telegram('sendphoto', [
                 'chat_id' => $id_admin,
                 'photo' => $photoid,
-                'caption' => $caption,
+                'caption' => tgHtml($caption),
                 'parse_mode' => "HTML",
             ]);
         }
@@ -6028,7 +6027,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         sendmessage($from_id, $textbotlang['users']['Discount']['errorLimitDiscount'], $backuser, 'HTML');
         return;
     }
-    $stmt = $pdo->prepare("SELECT * FROM giftcodeconsumed WHERE id_user = :from_id AND code = :code");
+    $stmt = $pdo->prepare("SELECT * FROM giftcodeconsumed WHERE id_user = :from_id AND code = :code AND (scope = 'gift' OR scope IS NULL)");
     $stmt->bindParam(':from_id', $from_id, PDO::PARAM_STR);
     $stmt->bindParam(':code', $text, PDO::PARAM_STR);
     $stmt->execute();
@@ -6053,12 +6052,12 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     step('home', $from_id);
     $text_balance_code = sprintf($textbotlang['users']['Discount']['giftcodesuccess'], $get_codesql['price']);
     sendmessage($from_id, $text_balance_code, $keyboard, 'HTML');
-    $stmt = $pdo->prepare("INSERT INTO giftcodeconsumed (id_user, code) VALUES (:id_user, :code)");
+    $stmt = $pdo->prepare("INSERT INTO giftcodeconsumed (id_user, code, scope) VALUES (:id_user, :code, 'gift')");
     $stmt->execute([
         ':id_user' => $from_id,
         ':code' => $text,
     ]);
-    $text_report = sprintf($textbotlang['users']['Discount']['giftcodeused'], $username, $from_id, $text);
+    $text_report = sprintf($textbotlang['users']['Discount']['giftcodeused'], $username, $from_id, tgHtml($text));
     if (strlen($setting['Channel_Report']) > 0) {
         telegram('sendmessage', [
             'chat_id' => $setting['Channel_Report'],
@@ -6339,11 +6338,11 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         if ($adminrulecheck['rule'] == "Seller")
             continue;
         if ($text) {
-            $textsendadmin = sprintf($textbotlang['Admin']['messageBulk']['userMessage'], $from_id, $username, $caption . $text);
+            $textsendadmin = sprintf($textbotlang['Admin']['messageBulk']['userMessage'], $from_id, $username, tgHtml($caption . $text));
             sendmessage($id_admin, $textsendadmin, $Response, 'HTML');
         }
         if ($photo) {
-            $textsendadmin = sprintf($textbotlang['Admin']['messageBulk']['userResponse'], $from_id, $username, $caption);
+            $textsendadmin = sprintf($textbotlang['Admin']['messageBulk']['userResponse'], $from_id, $username, tgHtml($caption));
             telegram('sendphoto', [
                 'chat_id' => $id_admin,
                 'photo' => $photoid,
@@ -6465,7 +6464,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     if (!$requestAgentInserted) {
         throw new RuntimeException('Failed to persist agent request description.');
     }
-    $textrequestagent = sprintf($textbotlang['users']['agent']['agentRequest'], $from_id, $username, $first_name, $text);
+    $textrequestagent = sprintf($textbotlang['users']['agent']['agentRequest'], $from_id, $username, $first_name, tgHtml($text));
     $keyboardmanage = json_encode([
         'inline_keyboard' => [
             [['text' => $textbotlang['users']['agent']['acceptrequest'], 'callback_data' => "addagentrequest_" . $from_id], ['text' => $textbotlang['users']['agent']['rejectrequest'], 'callback_data' => "rejectrequesta_" . $from_id]],
@@ -6822,7 +6821,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     sendmessage($from_id, $textbotlang['users']['note']['changednote'], $backinfoss, "html");
     step("home", $from_id);
     $timejalali = jdate('Y/m/d H:i:s');
-    $textreport = sprintf($textbotlang['Admin']['reportgroup']['noteChanged'], $invoice['username'], $invoice['note'], $text, $timejalali);
+    $textreport = sprintf($textbotlang['Admin']['reportgroup']['noteChanged'], $invoice['username'], tgHtml($invoice['note']), tgHtml($text), $timejalali);
     if (strlen($setting['Channel_Report']) > 0) {
         telegram('sendmessage', [
             'chat_id' => $setting['Channel_Report'],

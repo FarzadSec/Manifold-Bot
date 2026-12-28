@@ -2,7 +2,7 @@
 // The iranpay1 (tetra98) callback settles only the order its authority was issued for.
 require __DIR__ . '/harness.php';
 
-const MB_PORT_T98 = 18083;
+const MB_PORT_T98 = MB_PORT_BASE + 3;
 $GLOBALS['mb_t98'] = mb_run() . '/.test/tetra98.json';
 mb_setup(['tetra98_api_base' => 'http://127.0.0.1:' . MB_PORT_T98]);
 @unlink($GLOBALS['mb_t98'] . '.log');
