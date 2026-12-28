@@ -211,6 +211,8 @@ If every service was found, press the button below.',
             'resendButton' => '📦 Get the connection details again',
             'headerAdded' => "➕ <b>Connection details of the new user</b>\nYour service now has {count} users; each one connects with their own details.",
             'accountsRemoved' => 'ℹ️ With the new plan your service has {count} user(s). {list} no longer connects.',
+            'accountsWillGo' => "⚠️ <b>This plan is for {count} user(s).</b>\nWith this renewal this account is removed at once and stops connecting:\n{list}",
+            'accountsWillGoMany' => "⚠️ <b>This plan is for {count} user(s).</b>\nWith this renewal these accounts are removed at once and stop connecting:\n{list}",
         ],
         'plan' => [
             'locations' => '🌍 Locations: {v}',

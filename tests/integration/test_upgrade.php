@@ -29,6 +29,12 @@ $renew = function (int $uid, array $inv, string $code, int $balance = 1000000): 
     mb_cb($uid, 'serviceextendselect_' . $code);
     return mb_cb($uid, 'confirmserivce');
 };
+// The renewal's confirmation, shown before the customer pays.
+$confirmText = function (int $uid, array $inv, string $code): string {
+    mb_cb($uid, 'extend_' . $inv['id_invoice']);
+    return implode("\n", mb_texts(mb_cb($uid, 'serviceextendselect_' . $code), $uid));
+};
+$removalWarned = fn(string $text, string $account) => str_contains($text, 'حذف می‌شود') && str_contains($text, '<code>' . $account . '</code>');
 $sentTo = fn(array $calls, int $uid) => array_values(array_filter($calls, fn($c) => in_array(strtolower($c['method']), ['senddocument', 'sendmessage', 'sendphoto'], true) && (string) ($c['params']['chat_id'] ?? '') === (string) $uid));
 $docs = fn(array $calls, int $uid) => array_values(array_filter($sentTo($calls, $uid), fn($c) => strtolower($c['method']) === 'senddocument'));
 
@@ -37,6 +43,7 @@ $u = 6001;
 $inv = mb_buy($u, $one);
 $svc = $inv['username'];
 $first = mb_mf_client($svc);
+mb_check('a bigger plan: the confirmation warns of no removal', !str_contains($confirmText($u, $inv, $two), 'حذف می‌شود'));
 $c = $renew($u, $inv, $two);
 $second = mb_mf_client($svc . '_2');
 mb_check('the second account is made on the panel', $second !== null && $second['inboundIds'] === $first['inboundIds'], json_encode($state()['clients'], JSON_UNESCAPED_SLASHES));
@@ -76,17 +83,33 @@ $c = mb_cb($u, 'config_' . $inv['id_invoice']);
 mb_check('connection details sent again cover both people', count($docs($c, $u)) === 4 && mb_contains(mb_texts($c, $u), 'کاربر 2 از 2'));
 
 // 2. The same plan again: renewed as before, nothing else changes.
+mb_check('the same plan: the confirmation warns of no removal', !str_contains($confirmText($u, $inv, $two), 'حذف می‌شود'));
 $before = count($accountsCalls());
 $c = $renew($u, $inv, $two);
 mb_check('same plan: no accounts call, no files', count($accountsCalls()) === $before && $docs($c, $u) === [] && mb_contains(mb_texts($c, $u), 'تمدید انجام شد'), (string) count($accountsCalls()));
 mb_check('same plan: still two accounts', $bundle($svc) === [$svc, $svc . '_2'] && mb_mf_client($svc . '_2') !== null);
 
 // 3. Back to one person: the second account is taken away and the customer is told.
+$text = $confirmText($u, $inv, $one);
+mb_check('a smaller plan: the confirmation says, before payment, which account goes', $removalWarned($text, $svc . '_2') && !str_contains($text, '<code>' . $svc . '</code>'), $text);
+// The same after a discount code.
+mb_q("INSERT INTO discountsell (codeDiscount, price, limitDiscount, agent, usefirst, useuser, code_product, code_panel, time, type, usedDiscount) VALUES ('LESS10', '10', '100', 'allusers', '0', '5', 'all', '/all', '0', 'all', '0')");
+mb_cb($u, 'discountextend');
+$text = implode("\n", mb_texts(mb_text($u, 'LESS10'), $u));
+mb_check('a smaller plan: the discounted confirmation says it too', $removalWarned($text, $svc . '_2'), $text);
 $c = $renew($u, $inv, $one);
 $calls = $accountsCalls();
 $call = end($calls);
 mb_check('one person again: the panel removes the second', $call['body']['count'] === 1 && $call['body']['accounts'] === [$svc . '_2'] && mb_mf_client($svc . '_2') === null && $bundle($svc) === [$svc], json_encode($call));
 mb_check('the customer is told who no longer connects', mb_contains(mb_texts($c, $u), $svc . '_2') && $docs($c, $u) === [], implode("\n", mb_texts($c, $u)));
+
+// 3b. Three people to one: the confirmation names both accounts that go.
+$three = mb_add_product('Manifold DE', 'Family of three', 240000);
+$profile($three, ['accounts' => 3, 'user_limit' => 1, 'device_limit' => 1]);
+$inv8 = mb_buy(6012, $three);
+$text = $confirmText(6012, $inv8, $one);
+mb_check('three to one: both accounts named', str_contains($text, 'این حساب‌ها') && $removalWarned(str_replace('حذف می‌شوند', 'حذف می‌شود', $text), $inv8['username'] . '_2')
+    && str_contains($text, '<code>' . $inv8['username'] . '_3</code>'), $text);
 
 // 4. Two people on one login: the limit changes, no account is made.
 $c = $renew($u, $inv, $shared);
@@ -189,6 +212,11 @@ $c = $resellerCb($z, 'confirmserivce-' . $inv6['id_invoice']);
 $resold = mb_mf_client($inv6['username'] . '_2');
 $fromReseller = array_values(array_filter($docs($c, $z), fn($d) => $d['token'] === $token));
 mb_check('reseller bot: the second account is made', $resold !== null && $bundle($inv6['username']) === [$inv6['username'], $inv6['username'] . '_2'], json_encode(mb_texts($c, $z), JSON_UNESCAPED_UNICODE));
+$resellerCb($z, 'extend_' . $inv6['id_invoice']);
+$text = implode("\n", mb_texts($resellerCb($z, 'selectproductextends_' . $one), $z));
+mb_check('reseller bot: a smaller plan\'s confirmation says which account goes', $removalWarned($text, $inv6['username'] . '_2'), $text);
+$text = implode("\n", mb_texts($resellerCb($z, 'selectproductextends_' . $two), $z));
+mb_check('reseller bot: the same plan\'s confirmation does not', !str_contains($text, 'حذف می‌شود') && str_contains($text, 'فاکتور تمدید'), $text);
 mb_check('reseller bot: the second person\'s files come from the reseller\'s bot', count($fromReseller) === 2
     && str_contains(implode("\n", array_map(fn($d) => (string) ($d['params']['document_body'] ?? ''), $fromReseller)), (string) ($resold['client']['privateKey'] ?? '-')), json_encode(array_column($c, 'method')));
 

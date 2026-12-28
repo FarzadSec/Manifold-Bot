@@ -1732,6 +1732,8 @@ $output
 🔋 حجم تمدید :{$datapish['Volume_constraint']} گیگ
 💸 موجودی کیف پول : {$user['Balance']}
 ✅ برای تایید و تمدید سرویس روی دکمه زیر کلیک کنید";
+    // Manifold Bot: a plan for fewer people says which accounts go, before the customer pays.
+    $textextend .= ManifoldUpgrade::removalNotice($marzban_list_get, $datapish, $nameloc);
     $keyboardextend = json_encode([
         'inline_keyboard' => [
             [

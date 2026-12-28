@@ -307,6 +307,12 @@ return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
             'headerAdded' => '➕ <b>اطلاعات اتصال کاربر جدید</b>
 سرویس شما حالا {count} کاربره است؛ هر کاربر با اطلاعات خودش وصل شود.',
             'accountsRemoved' => 'ℹ️ سرویس شما با پلن جدید {count} کاربره شد. اتصال با {list} دیگر کار نمی‌کند.',
+            'accountsWillGo' => '⚠️ <b>این پلن {count} کاربره است.</b>
+با این تمدید، این حساب همان لحظه حذف می‌شود و دیگر وصل نمی‌شود:
+{list}',
+            'accountsWillGoMany' => '⚠️ <b>این پلن {count} کاربره است.</b>
+با این تمدید، این حساب‌ها همان لحظه حذف می‌شوند و دیگر وصل نمی‌شوند:
+{list}',
         ],
         // The delivery's blocks. Each is a template the admin edits from the bot
         // (sale scenario → 📝 delivery templates); values such as {username} arrive in

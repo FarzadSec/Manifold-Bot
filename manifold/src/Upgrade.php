@@ -31,6 +31,30 @@ class ManifoldUpgrade
     private const LIMITS = ['userLimit', 'limitIp', 'limitHwid', 'speedLimit'];
 
     /**
+     * For the renewal's confirmation, before the customer pays: which accounts a renewal into
+     * $product removes (a plan for fewer people), as a paragraph; '' when none.
+     */
+    public static function removalNotice($panel, $product, $invoice): string
+    {
+        global $textbotlang;
+        if (!is_array($panel) || ($panel['type'] ?? '') !== 'manifold' || !is_array($invoice) || empty($invoice['username'])) {
+            return '';
+        }
+        $target = self::target($panel, $product, $invoice);
+        if ($target === null) {
+            return '';
+        }
+        $count = max(1, intval($target['accounts'] ?? 1));
+        $gone = array_slice(array_column(ManifoldBundle::accounts((string) $panel['code_panel'], (string) $invoice['username']), 'email'), $count);
+        if (!$gone) {
+            return '';
+        }
+        $list = implode("\n", array_map(fn($e) => '<code>' . htmlspecialchars((string) $e, ENT_NOQUOTES, 'UTF-8') . '</code>', $gone));
+        $text = (string) ($textbotlang['manifold']['delivery'][count($gone) > 1 ? 'accountsWillGoMany' : 'accountsWillGo'] ?? '{list}');
+        return "\n\n" . strtr($text, ['{count}' => (string) $count, '{list}' => $list]);
+    }
+
+    /**
      * Gives the service $profile's number of accounts and limits. Accounts a smaller plan no
      * longer has stay on the panel (pending) until finish(), after the renewal itself was
      * written: a renewal that fails then leaves the customer exactly what they had.

@@ -1705,6 +1705,8 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         $pricelastextend = $product['price_product'];
     }
     $textextend = sprintf($textbotlang['users']['extend']['invoiceCreated'], $nameloc['username'], $product['name_product'], $pricelastextend, $product['Service_time'], $product['Volume_constraint'], $product['note'], $user['Balance']);
+    // Manifold Bot: a plan for fewer people says which accounts go, before the customer pays.
+    $textextend .= ManifoldUpgrade::removalNotice($marzban_list_get, $product, $nameloc);
     if ($user['step'] == "getvolumecustomuserforextend") {
         sendmessage($from_id, $textextend, $keyboardextend, 'HTML');
     } else {
@@ -1791,6 +1793,10 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     if ($info_product['price_product'] < 0)
         $info_product['price_product'] = 0;
     $textextend = sprintf($textbotlang['users']['extend']['invoiceCreated2'], $nameloc['username'], $info_product['name_product'], $info_product['price_product'], $info_product['Service_time'], $info_product['Volume_constraint'], $info_product['note'], $user['Balance']);
+    // Manifold Bot: a plan for fewer people says which accounts go, before the customer pays.
+    if ($info_product['code_product'] !== "pre") {
+        $textextend .= ManifoldUpgrade::removalNotice($marzban_list_get, $info_product, $nameloc);
+    }
     $keyboardextend = json_encode([
         'inline_keyboard' => [
             [
