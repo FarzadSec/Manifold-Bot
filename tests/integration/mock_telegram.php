@@ -147,7 +147,9 @@ switch ($lower) {
         $result = ['id' => 100000001, 'is_bot' => true, 'first_name' => 'Test Bot', 'username' => 'manifold_test_bot', 'can_join_groups' => true];
         break;
     case 'getchatmember':
-        $result = ['status' => 'member', 'user' => ['id' => (int) ($params['user_id'] ?? 0), 'is_bot' => false, 'first_name' => 'u']];
+        // <log>.left lists user ids (one per line) that have not joined any chat.
+        $left = is_file($log . '.left') && in_array((string) ($params['user_id'] ?? ''), file($log . '.left', FILE_IGNORE_NEW_LINES), true);
+        $result = ['status' => $left ? 'left' : 'member', 'user' => ['id' => (int) ($params['user_id'] ?? 0), 'is_bot' => false, 'first_name' => 'u']];
         break;
     case 'getchat':
         $result = ['id' => is_numeric($chatId) ? (int) $chatId : 0, 'type' => 'supergroup', 'title' => 'test', 'is_forum' => true];

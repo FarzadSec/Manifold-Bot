@@ -394,33 +394,7 @@ if ($user['joinchannel'] != "active") {
                 'show_alert' => true,
                 'cache_time' => 5,
             ]);
-            $partsaffiliates = explode("_", $user['Processing_value_four']);
-            if ($partsaffiliates[0] == "affiliates") {
-                $affiliatesid = $partsaffiliates[1];
-                if (!rowExists("user", "id", $affiliatesid)) {
-                    sendmessage($from_id, $textbotlang['users']['affiliates']['affiliatesidyou'], null, 'html');
-                    return;
-                }
-                if ($affiliatesid == $from_id) {
-                    sendmessage($from_id, $textbotlang['users']['affiliates']['invalidaffiliates'], null, 'html');
-                    return;
-                }
-                $marzbanDiscountaffiliates = select("affiliates", "*", null, null, "select");
-                $useraffiliates = select("user", "*", 'id', $affiliatesid, "select");
-                // Manifold Bot: by default the gift is paid on the friend's first purchase (manifold/src/Referral.php).
-                if ($marzbanDiscountaffiliates['Discount'] == "onDiscountaffiliates" && !ManifoldReferral::purchaseMode()) {
-                    $marzbanDiscountaffiliates = select("affiliates", "*", null, null, "select");
-                    $Balance_add_user = $useraffiliates['Balance'] + $marzbanDiscountaffiliates['price_Discount'];
-                    addBalance($affiliatesid, $marzbanDiscountaffiliates['price_Discount']);
-                    $addbalancediscount = number_format($marzbanDiscountaffiliates['price_Discount'], 0);
-                    sendmessage($affiliatesid, strtr($textbotlang['users']['affiliates']['balanceGift'], ['{addbalancediscount}' => $addbalancediscount, '{from_id}' => $from_id]), null, 'html');
-                }
-                sendmessage($from_id, $textbotlang['users']['text_start'], $keyboard, 'html');
-                $addcountaffiliates = intval($useraffiliates['affiliatescount']) + 1;
-                update("user", "affiliates", $affiliatesid, "id", $from_id);
-                update("user", "Processing_value_four", "none", "id", $from_id);
-                update("user", "affiliatescount", $addcountaffiliates, "id", $affiliatesid);
-            }
+            // Manifold Bot: no referral is taken from here; it comes only from /start (P1-04).
             return;
         }
         if (count($channels) != 0 && !in_array($from_id, $admin_ids)) {

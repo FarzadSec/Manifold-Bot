@@ -125,6 +125,7 @@ function mb_setup(array $configExtra = []): void
 
     @unlink(mb_tg_log());
     @unlink(mb_tg_log() . '.counter');
+    @unlink(mb_tg_log() . '.left');
     @unlink(mb_mf_state());
     @unlink(mb_mf_state() . '.down');
     @unlink(mb_mf_state() . '.slow');
@@ -622,6 +623,12 @@ function mb_mf_client(string $email): ?array
 {
     $state = json_decode((string) @file_get_contents(mb_mf_state()), true);
     return $state['clients'][$email] ?? null;
+}
+
+/** Users the fake Bot API reports as not members of any chat (getChatMember "left"). */
+function mb_tg_left(array $userIds): void
+{
+    file_put_contents(mb_tg_log() . '.left', implode("\n", $userIds));
 }
 
 /** Makes every call to the fake panel take $ms milliseconds (0: as fast as it can). */
