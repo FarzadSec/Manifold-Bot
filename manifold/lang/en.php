@@ -187,6 +187,7 @@ If every service was found, press the button below.',
             'ticketNotYours' => '⛔️ This message is not for you. Only the support of this department or its sender can answer it.',
             'roleTooLow' => '⛔️ Only an administrator or a Seller admin can do this.',
             'cronCurl' => "If your host's cron can only fetch an address (curl), use this line:\n<code>%s</code>",
+            'cronStopped' => "⚠️ <b>The bot's cron has not run for over 10 minutes</b>\n\nWithout it, payment checks, service activation, notifications and automatic deletion do not run.\n\nFrom this version the cron address carries a key and a request without it is refused. If your host's cron job fetches the address with curl, replace its line with this one:\n<code>%s</code>\n\nOn a server (VPS) use this line:\n<code>%s</code>",
         ],
         'delivery' => [
             'header' => '✅ <b>Your service is ready</b>',

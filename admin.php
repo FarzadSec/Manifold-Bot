@@ -161,6 +161,8 @@ if ($datain == "paygwback") {
         ]);
         sendmessage($from_id, $miniAppInstructionText, $miniAppInstructionKeyboard, 'HTML');
     }
+    // Manifold Bot: a cron that has not run since the update (its address now needs the key).
+    ManifoldCronNotice::onAdminPanel($from_id);
 } elseif ($text == $textbotlang['Admin']['backAdminBtn']) {
     if ($buyreport == "0" || $otherservice == "0" || $otherreport == "0" || $paymentreports == "0" || $reporttest == "0" || $errorreport == "0") {
         sendmessage($from_id, $textbotlang['Admin']['activeBotText'], $active_panell, 'HTML');
