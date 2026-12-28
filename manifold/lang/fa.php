@@ -5,6 +5,12 @@
 
 return array_replace_recursive(require __DIR__ . '/fa.texts.php', [
     'manifold' => [
+        // The button that opens the customer's subscription page (manifold/src/MiniApp.php).
+        'miniApp' => [
+            'intro' => '📱 همه‌ی کانفیگ‌ها و راهنمای قدم‌به‌قدم اتصال در صفحه‌ی اشتراک شماست:',
+            'open' => '📱 مشاهده کامل اشتراک و راهنمای اتصال',
+            'openNumbered' => '📱 اشتراک کاربر {n} و راهنمای اتصال',
+        ],
         'admin' => [
             'askUrl' => '🌐 آدرس پنل Manifold را بفرستید، همراه با مسیر پایه‌ی پنل.
 مثال: <code>https://panel.example.com:2053/mpanel</code>

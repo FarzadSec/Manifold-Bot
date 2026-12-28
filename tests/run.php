@@ -12,6 +12,7 @@ require_once __DIR__ . '/../manifold/src/Profile.php';
 require_once __DIR__ . '/../manifold/src/EmojiTheme.php';
 require_once __DIR__ . '/../manifold/src/Templates.php';
 require_once __DIR__ . '/../manifold/src/Delivery.php';
+require_once __DIR__ . '/../manifold/src/MiniApp.php';
 require_once __DIR__ . '/../manifold/src/WebhookGuard.php';
 require_once __DIR__ . '/../manifold/src/Iranpay1.php';
 require_once __DIR__ . '/../manifold/src/SubAddress.php';
