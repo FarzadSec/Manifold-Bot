@@ -11,6 +11,8 @@ mb_admin_ready();
 mb_add_manifold_panel();
 $product = mb_add_product('Manifold DE', 'Plan 30GB', 100000, 30, 30);
 mb_setting('roll_Status', 'rolleoff');
+mb_setting('daywarn', '2');
+mb_setting('volumewarn', '3');
 
 $U = time();
 $run = function (int $at): array {
@@ -36,6 +38,29 @@ $d = $ended(3404, $U - 6 * 86400);
 mb_q("INSERT INTO manifold_reminder (id_invoice, id_user, kind, period_limit, period_expire, sent, ended_at, removed_at, winback, done, updated_at)
     VALUES (?, '3404', 'service', 0, 0, '{\"v\":[],\"d\":[\"3\"],\"again\":[\"24\"],\"why\":\"time\"}', ?, 0, '[]', 0, ?)", [$d['id_invoice'], $U - 6 * 86400, $U - 5 * 86400]);
 $live = mb_buy(3405, $product);
+// Live services a day and a half from their end, already warned by 1.4.1: its reminder engine
+// (marks of its 3-day step) or its single warning (the invoice's notifctions flag); and one never warned.
+$soon = function (int $uid) use ($product, $U): array {
+    $inv = mb_buy($uid, $product);
+    mb_mf_set($inv['username'], ['expiryTime' => ($U + 36 * 3600) * 1000]);
+    return $inv;
+};
+$e = $soon(3406);
+mb_q("INSERT INTO manifold_reminder (id_invoice, id_user, kind, period_limit, period_expire, sent, ended_at, removed_at, winback, done, updated_at)
+    VALUES (?, '3406', 'service', ?, ?, '{\"v\":[],\"d\":[\"3\"]}', 0, 0, '[]', 0, ?)", [$e['id_invoice'], 30 * MB_GB, $U + 36 * 3600, $U - 3600]);
+$f = $soon(3407);
+mb_q("UPDATE invoice SET notifctions = '{\"volume\":false,\"time\":true}' WHERE id_invoice = ?", [$f['id_invoice']]);
+$g = $soon(3408);
+// 1.8 GB left: warned by 1.4.1 at its 2 GB step, and one never warned.
+$low = function (int $uid) use ($product): array {
+    $inv = mb_buy($uid, $product);
+    mb_mf_set($inv['username'], [], 30 * MB_GB - (int) (1.8 * MB_GB));
+    return $inv;
+};
+$h = $low(3409);
+mb_q("INSERT INTO manifold_reminder (id_invoice, id_user, kind, period_limit, period_expire, sent, ended_at, removed_at, winback, done, updated_at)
+    VALUES (?, '3409', 'service', ?, 0, '{\"v\":[\"2\"],\"d\":[]}', 0, 0, '[]', 0, ?)", [$h['id_invoice'], 30 * MB_GB, $U - 3600]);
+$i = $low(3410);
 mb_check('no automatic deletion before the first run', mb_one("SELECT value FROM config WHERE scope = 'lifecycle' AND name = 'since'") === null);
 
 // The first run after the update.
@@ -46,6 +71,13 @@ foreach ([3401 => $a, 3402 => $b] as $uid => $inv) {
 }
 mb_check('1.4.1 end mark: no deletion warning on the first run', !mb_contains(mb_texts($calls, 3404), 'فردا حذف می‌شود'), $show(mb_texts($calls, 3404)));
 mb_check('the clock starts at the first run', (int) mb_one("SELECT value FROM config WHERE scope = 'lifecycle' AND name = 'since'") === $t);
+$warned = fn(array $calls, int $uid) => mb_contains(mb_texts($calls, $uid), 'تمام می‌شود');
+mb_check('warned by 1.4.1\'s reminders: not warned again on the first run', !$warned($calls, 3406), $show(mb_texts($calls, 3406)));
+mb_check('warned by 1.4.1\'s single warning: not warned again on the first run', !$warned($calls, 3407), $show(mb_texts($calls, 3407)));
+mb_check('never warned: the 2-day warning on the first run', $warned($calls, 3408), $show(mb_texts($calls, 3408)));
+$volumeWarned = fn(array $calls, int $uid) => mb_contains(mb_texts($calls, $uid), 'رو به اتمام');
+mb_check('warned by 1.4.1 at 2 GB: no 3 GB warning on the first run', !$volumeWarned($calls, 3409), $show(mb_texts($calls, 3409)));
+mb_check('never warned: the 3 GB warning on the first run', $volumeWarned($calls, 3410), $show(mb_texts($calls, 3410)));
 
 $report = array_values(array_filter($admin($calls), fn($x) => str_contains($x, 'حذف خودکار') && str_contains($x, 'روشن است')));
 mb_check('the admin is told once, after the first pass', count($report) === 2, $show($admin($calls)));
@@ -61,6 +93,10 @@ mb_check('the button opens the deletion setting', mb_contains(mb_texts($page, MB
 
 $calls = $run($t + 3600 + 60);
 mb_check('the report is not repeated', !mb_contains($admin($calls), 'روشن است'), $show($admin($calls)));
+
+// Under a day left: the next threshold still comes for those 1.4.1 warned.
+$calls = $run($t + 14 * 3600);
+mb_check('1.4.1-warned services still get the 1-day warning', $warned($calls, 3406) && $warned($calls, 3407), $show([mb_texts($calls, 3406), mb_texts($calls, 3407)]));
 
 // Day 2 counted from the update: the warning; muted customers get none.
 $calls = $run($t + 47 * 3600);

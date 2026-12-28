@@ -15,7 +15,7 @@ final class ManifoldRetention
     private const GB = 1073741824;
 
     /** What a service's state holds about the messages it got (manifold_reminder.sent). */
-    private const FRESH = ['v' => [], 'd' => [], 'again' => [], 'why' => '', 'end' => 0, 'delwarn' => 0, 'del' => '', 'delfail' => 0];
+    private const FRESH = ['v' => [], 'd' => [], 'again' => [], 'why' => '', 'end' => 0, 'delwarn' => 0, 'del' => '', 'delfail' => 0, 'r' => 2];
 
     public static function enabled(): bool
     {
@@ -67,8 +67,10 @@ final class ManifoldRetention
         if ($status === 'active' || $status === 'Unknown') {
             $left = $limit - $used;
             $state['sent']['v'] = $limit > 0 ? self::rearm($state['sent']['v'], $left / self::GB) : [];
+            $before15 = self::warnedBefore15($state, $invoice, $setting);
             if (!$muted && !empty($cron['volume']) && $limit > 0 && $left > 0) {
                 $volumeSteps = self::steps((float) ($setting['volumewarn'] ?? 0), $steps ? 'rem_volume' : null, fn($gb) => $gb * self::GB < $limit);
+                $state['sent']['v'] = self::takeOver($volumeSteps, $before15['v'], $left / self::GB, $state['sent']['v']);
                 $hit = self::crossed($volumeSteps, $left / self::GB, $state['sent']['v']);
                 if ($hit !== null && self::warn($invoice, 'volume', $left, $steps)) {
                     $state['sent']['v'] = self::markUpTo($volumeSteps, $hit, $state['sent']['v']);
@@ -79,6 +81,7 @@ final class ManifoldRetention
             if (!$muted && !empty($cron['day']) && $expire > $now) {
                 $planDays = is_numeric($invoice['Service_time'] ?? null) ? (float) $invoice['Service_time'] : 0;
                 $daySteps = self::steps((float) ($setting['daywarn'] ?? 0), $steps ? 'rem_days' : null, fn($d) => $planDays <= 0 || $d < $planDays);
+                $state['sent']['d'] = self::takeOver($daySteps, $before15['d'], $timeLeft / 86400, $state['sent']['d']);
                 $hit = self::crossed($daySteps, $timeLeft / 86400, $state['sent']['d']);
                 if ($hit !== null && self::warn($invoice, 'time', $timeLeft, $steps)) {
                     $state['sent']['d'] = self::markUpTo($daySteps, $hit, $state['sent']['d']);
@@ -364,6 +367,44 @@ final class ManifoldRetention
         return array_values(array_filter($sent, fn($mark) => $value <= (float) $mark));
     }
 
+    /**
+     * The smallest threshold (GB 'v', days 'd') a bot before 1.5 already warned this service at in
+     * its current period: its reminder marks (rem_volume / rem_days), or its single warning's flag
+     * on the invoice (notifctions, at the admin's volumewarn / daywarn). Null where there is none.
+     *
+     * @return array{v: ?float, d: ?float}
+     */
+    private static function warnedBefore15(array $state, array $invoice, array $setting): array
+    {
+        $out = ['v' => null, 'd' => null];
+        if (empty($state['legacy']) && empty($state['new'])) {
+            return $out;
+        }
+        $flags = json_decode((string) ($invoice['notifctions'] ?? ''), true);
+        $flags = is_array($flags) ? $flags : [];
+        foreach (['v' => ['volume', 'volumewarn'], 'd' => ['time', 'daywarn']] as $kind => [$flag, $settingKey]) {
+            $marks = !empty($state['legacy']) ? array_map('floatval', array_filter((array) $state['sent'][$kind], 'is_numeric')) : [];
+            if (!empty($flags[$flag]) && is_numeric($setting[$settingKey] ?? null) && (float) $setting[$settingKey] > 0) {
+                $marks[] = (float) $setting[$settingKey];
+            }
+            $out[$kind] = $marks ? min($marks) : null;
+        }
+        return $out;
+    }
+
+    /**
+     * A warning sent before 1.5 at $warnedAt stands for the next of today's thresholds at or below
+     * it and every larger one, while the value is still at or below it (the same period).
+     */
+    private static function takeOver(array $steps, ?float $warnedAt, float $value, array $sent): array
+    {
+        if ($warnedAt === null || $value > $warnedAt || !$steps) {
+            return $sent;
+        }
+        $covered = array_filter($steps, fn($s) => $s <= $warnedAt);
+        return self::markUpTo($steps, $covered ? max($covered) : $warnedAt, $sent);
+    }
+
     /** Marks $hit and every larger threshold as sent: one message covers them all. */
     public static function markUpTo(array $steps, float $hit, array $sent): array
     {
@@ -422,6 +463,8 @@ final class ManifoldRetention
         $sent = json_decode((string) ($row['sent'] ?? ''), true);
         $winback = json_decode((string) ($row['winback'] ?? ''), true);
         $sent = is_array($sent) ? $sent : [];
+        // Saved before 1.5 (no format mark): its warnings are taken over once (warnedBefore15).
+        $row['legacy'] = !array_key_exists('r', $sent);
         if (!array_key_exists('end', $sent) && (int) ($row['ended_at'] ?? 0) > 0) {
             // Kept before 1.5: ended_at was set by the end message itself.
             $sent['end'] = (int) $row['ended_at'];
