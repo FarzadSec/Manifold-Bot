@@ -1,9 +1,8 @@
 Options -Indexes
 
-<FilesMatch "^error_log$|\.log$|\.log\.[0-9]+$">
-    Require all denied
-    <IfModule !mod_authz_core.c>
-        Order deny,allow
-        Deny from all
-    </IfModule>
-</FilesMatch>
+# Manifold Bot: only loaded by table.php and the web installer, never served.
+Require all denied
+<IfModule !mod_authz_core.c>
+    Order deny,allow
+    Deny from all
+</IfModule>

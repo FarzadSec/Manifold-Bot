@@ -384,6 +384,21 @@ if (!function_exists('mf_t')) {
         config_set('mfstate', (string) $fromId, $state === null ? '' : json_encode($state, JSON_UNESCAPED_UNICODE));
     }
 
+    /**
+     * Before a panel address is saved: false when the bot can go on with it. Otherwise the
+     * admin is asked to confirm the certificate it shows, and this step waits for that.
+     */
+    function mf_tls_ask(string $url, $fromId, string $step): bool
+    {
+        $ask = ManifoldTls::ask($url);
+        config_set('mfstate', $fromId . '.tls', $ask === null ? '' : ['step' => $step, 'text' => $url]);
+        if ($ask === null) {
+            return false;
+        }
+        sendmessage($fromId, $ask['text'], $ask['keyboard'], 'HTML');
+        return true;
+    }
+
     /** A short summary for an admin who has just added a Manifold panel. */
     function mf_after_add(array $panel, $chatId): void
     {
@@ -654,6 +669,26 @@ if (str_starts_with((string) ($user['step'] ?? ''), 'mf_') && in_array($text, [$
     return false;
 }
 
+// The button under a panel certificate the admin was asked about (manifold/src/Tls.php).
+if (is_string($datain) && preg_match('/^mftls:([0-9a-f]{16}):([0-9A-F]{32})$/', $datain, $mm)) {
+    $host = ManifoldTls::confirm($mm[1], $mm[2]);
+    $tlsTexts = $textbotlang['manifold']['tls'];
+    if ($host === null) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id ?? '', 'text' => $tlsTexts['stale'], 'show_alert' => true]);
+        return true;
+    }
+    telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id ?? '']);
+    Editmessagetext($from_id, $message_id, strtr($tlsTexts['trusted'], ['{host}' => mf_h($host)]), null);
+    $waiting = json_decode((string) config_get('mfstate', $from_id . '.tls'), true);
+    if (!is_array($waiting) || ($user['step'] ?? '') !== $waiting['step'] || ManifoldTls::key($waiting['text']) !== $host) {
+        return true;
+    }
+    // The step that asked goes on as if its address had just been sent.
+    config_set('mfstate', $from_id . '.tls', '');
+    $text = $waiting['text'];
+    $datain = '';
+}
+
 // A new product on Manifold: right after its volume and time, the plan's limits are asked
 // (simultaneous users, IP, devices, speed) and kept in the product's sale profile.
 if (($user['step'] ?? '') === 'get_price' && ctype_digit((string) $text) && mf_np_applies($user)) {
@@ -817,6 +852,9 @@ if (in_array($user['step'] ?? '', ['mf_switch_url', 'mf_switch_token'], true)) {
         $state['url'] = normalizeManifoldUrl((string) $text);
         if (!filter_var($state['url'], FILTER_VALIDATE_URL)) {
             sendmessage($from_id, $textbotlang['Admin']['managepanel']['invalidDomain'] ?? '⛔️', $backadmin, 'HTML');
+            return true;
+        }
+        if (mf_tls_ask($state['url'], $from_id, 'mf_switch_url')) {
             return true;
         }
         mf_state_set($from_id, $state);

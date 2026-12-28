@@ -775,6 +775,10 @@ function mirza_install_write_config(array $values): array
     }
 
     $temporary = $path . '.tmp';
+    // Manifold Bot: where PHP runs as the account that owns the folder, nobody else reads it.
+    if (function_exists('posix_geteuid') && @fileowner(dirname($path)) === posix_geteuid() && @touch($temporary)) {
+        @chmod($temporary, 0600);
+    }
     if (@file_put_contents($temporary, $contents, LOCK_EX) === false) {
         return ['ok' => false, 'error' => 'نوشتن فایل موقت config.php ناموفق بود.'];
     }
@@ -1070,6 +1074,17 @@ function mirza_install_probe_status(): array
     ];
 }
 
+// Manifold Bot: the dispatcher's address carries the bot's cron key (cronbot/jobs.php, P2-04).
+function mirza_install_cron_secret(): string
+{
+    require_once mirza_install_root() . '/cronbot/jobs.php';
+    $pdo = (static function (): ?PDO {
+        require mirza_install_root() . '/config.php';
+        return $pdo ?? null;
+    })();
+    return $pdo instanceof PDO ? mirza_cron_secret($pdo) : '';
+}
+
 function mirza_install_cron_plan(): array
 {
     require_once mirza_install_root() . '/cronbot/jobs.php';
@@ -1080,7 +1095,7 @@ function mirza_install_cron_plan(): array
             'title' => 'اجرای کرون ربات (یک خط)',
             'schedule' => '* * * * *',
             'optional' => false,
-            'command_curl' => mirza_cron_dispatcher_curl_command(mirza_install_base_url()),
+            'command_curl' => mirza_cron_dispatcher_curl_command(mirza_install_base_url(), mirza_install_cron_secret()),
             'command_php' => mirza_cron_dispatcher_command(mirza_install_base_url()),
         ],
     ];

@@ -5,6 +5,8 @@ require_once __DIR__ . '/../function.php';
 require_once __DIR__ . '/utils.php';
 $textbotlang = languagechange();
 require_once __DIR__ . '/../botapi.php';
+// Manifold Bot: the account transfer shared with the bot (P2-07).
+require_once __DIR__ . '/../manifold/src/AccountTransfer.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 date_default_timezone_set('Asia/Tehran');
@@ -215,7 +217,7 @@ function usr_user_add(array $data, string $method): void
 
 function usr_block_user(array $data, string $method): void
 {
-    global $setting, $textbotlang, $otherservice;
+    global $pdo, $setting, $textbotlang, $otherservice;
 
     validateMethod('POST', $method);
 
@@ -235,6 +237,10 @@ function usr_block_user(array $data, string $method): void
     }
     update("user", "description_blocking", $data['description'], "id", $data['chat_id']);
     update("user", "User_Status", $typeblock, "id", $data['chat_id']);
+    if ($typeblock === "block") {
+        // Manifold Bot: a blocked customer's Mini App session ends (P2-09).
+        $pdo->prepare("UPDATE user SET token = NULL, token_expire = NULL WHERE id = ?")->execute([$data['chat_id']]);
+    }
     sendReport($text_report, $setting['Channel_Report'], $otherservice, null);
     sendJsonResponse(true, "Successful");
 }
@@ -434,17 +440,9 @@ function usr_transfer_account(array $data, string $method): void
         sendJsonResponse(false, "inavlid user_id", [], 200);
     if (!ctype_digit((string) $data["new_userid"]) || !ctype_digit((string) $data["chat_id"]))
         sendJsonResponse(false, "inavlid user_id", [], 200);
-    if (!rowExists("user", "id", $data['chat_id']))
+    // Manifold Bot: one transfer for the bot and the admin API; the target keeps its balance (P2-07).
+    if (!ManifoldAccountTransfer::transfer($data['chat_id'], $data['new_userid']))
         sendJsonResponse(false, "source user not found", [], 200);
-    $stmt = $pdo->prepare("DELETE FROM user WHERE id = :id_user");
-    $stmt->execute([':id_user' => $data["new_userid"]]);
-    update("user", "id", $data["new_userid"], "id", $data['chat_id']);
-    update("payment_report", "id_user", $data["new_userid"], "id_user", $data['chat_id']);
-    update("invoice", "id_user", $data["new_userid"], "id_user", $data['chat_id']);
-    update("support_message", "iduser", $data["new_userid"], "iduser", $data['chat_id']);
-    update("service_other", "id_user", $data["new_userid"], "id_user", $data['chat_id']);
-    update("giftcodeconsumed", "id_user", $data["new_userid"], "id_user", $data['chat_id']);
-    update("botsaz", "id_user", $data["new_userid"], "id_user", $data['chat_id']);
     sendJsonResponse(true, "Successful");
 }
 
@@ -638,6 +636,8 @@ function usr_active_bot_agent(array $data, string $method): void
         sendJsonResponse(false, "unable to create bot files", [], 500);
     }
     $new_code = str_replace('BotTokenNew', $data['token'], $contentconfig);
+    // Manifold Bot: it holds the bot's token, so only the web server's account reads it.
+    @chmod($dirsource . "/config.php", 0600);
     file_put_contents($dirsource . "/config.php", $new_code);
     $agent_secret = bin2hex(random_bytes(24));
     setAgentWebhook($data['token'], $data['chat_id'], $botUsername, $agent_secret);

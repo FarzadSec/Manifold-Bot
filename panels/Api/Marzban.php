@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../config.php';
 require_once __DIR__ . '/../../request.php';
 date_default_timezone_set('Asia/Tehran');
+// Manifold Bot: service names are encoded where they go into an address (P1-06).
 #-----------------------------#
 function token_panel($code_panel, $verify = true)
 {
@@ -58,7 +59,7 @@ function getuser($username_account, $location)
     if (!empty($Check_token['error'])) {
         return $Check_token;
     }
-    $url = $marzban_list_get['url_panel'] . '/api/user/' . $username_account;
+    $url = $marzban_list_get['url_panel'] . '/api/user/' . rawurlencode($username_account);
     $headers = array(
         'accept: application/json'
     );
@@ -139,12 +140,13 @@ function getusers($location, $status)
     curl_setopt($ch, CURLOPT_HTTPGET, true);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_TIMEOUT_MS, ($GLOBALS['request_exec_timeout'] ?? null) ?: 10000);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, array(
+    $headers = array(
         'Accept: application/json',
         'Authorization: ' . $header_value . $Check_token['access_token']
-    ));
+    );
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 
-    $output = curl_exec($ch);
+    $output = ManifoldTls::exec($ch, $url, $headers);
     $data_useer = json_decode($output, true);
     return $data_useer;
 }
@@ -163,12 +165,13 @@ function getinbounds($location)
     curl_setopt($ch, CURLOPT_HTTPGET, true);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_TIMEOUT_MS, ($GLOBALS['request_exec_timeout'] ?? null) ?: 10000);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, array(
+    $headers = array(
         'Accept: application/json',
         'Authorization: ' . $header_value . $Check_token['access_token']
-    ));
+    );
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 
-    $output = curl_exec($ch);
+    $output = ManifoldTls::exec($ch, $url, $headers);
     $inbounds = json_decode($output, true);
     return $inbounds;
 }
@@ -180,7 +183,7 @@ function ResetUserDataUsage($username_account, $location)
     if (!empty($Check_token['error'])) {
         return $Check_token;
     }
-    $url = $marzban_list_get['url_panel'] . '/api/user/' . $username_account . '/reset';
+    $url = $marzban_list_get['url_panel'] . '/api/user/' . rawurlencode($username_account) . '/reset';
 
     $headers = array(
         'accept: application/json'
@@ -198,7 +201,7 @@ function revoke_sub($username_account, $location)
     if (!empty($Check_token['error'])) {
         return $Check_token;
     }
-    $url = $marzban_list_get['url_panel'] . '/api/user/' . $username_account . '/revoke_sub';
+    $url = $marzban_list_get['url_panel'] . '/api/user/' . rawurlencode($username_account) . '/revoke_sub';
     $headers = array(
         'accept: application/json'
     );
@@ -349,12 +352,13 @@ function Get_System_Stats($location)
     curl_setopt($ch, CURLOPT_HTTPGET, true);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_TIMEOUT_MS, ($GLOBALS['request_exec_timeout'] ?? null) ?: 10000);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, array(
+    $headers = array(
         'Accept: application/json',
         'Authorization: ' . $header_value . $Check_token['access_token']
-    ));
+    );
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 
-    $output = curl_exec($ch);
+    $output = ManifoldTls::exec($ch, $url, $headers);
     $Get_System_Stats = json_decode($output, true);
     return $Get_System_Stats;
 }
@@ -366,7 +370,7 @@ function removeuser($location, $username)
     if (!empty($Check_token['error'])) {
         return $Check_token;
     }
-    $url = $marzban_list_get['url_panel'] . '/api/user/' . $username;
+    $url = $marzban_list_get['url_panel'] . '/api/user/' . rawurlencode($username);
     $headers = array(
         'accept: application/json'
     );
@@ -401,7 +405,7 @@ function Modifyuser($location, $username, array $data)
     if (!empty($Check_token['error'])) {
         return $Check_token;
     }
-    $url = $marzban_list_get['url_panel'] . '/api/user/' . $username;
+    $url = $marzban_list_get['url_panel'] . '/api/user/' . rawurlencode($username);
     $headers = array(
         'accept: application/json',
         'Content-Type: application/json'
@@ -436,7 +440,7 @@ function Modifyuser_node($location, $id_node, array $data)
     $headers[] = 'Content-Type: application/json';
     curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 
-    $result = curl_exec($ch);
+    $result = ManifoldTls::exec($ch, $url, $headers);
     $data_useer = json_decode($result, true);
     return $data_useer;
 }
@@ -466,7 +470,7 @@ function get_list_update($location, $username)
     if (!empty($Check_token['error'])) {
         return $Check_token;
     }
-    $url = $marzban_list_get['url_panel'] . "/api/user/$username/sub_update?offset=0&limit=1";
+    $url = $marzban_list_get['url_panel'] . '/api/user/' . rawurlencode($username) . '/sub_update?offset=0&limit=1';
     $headers = array(
         'accept: application/json'
     );

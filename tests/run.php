@@ -2,11 +2,21 @@
 // Manifold Bot: unit tests for the Manifold integration that need no database, panel or
 // Telegram. Run with: php tests/run.php
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit;
+}
+
 require_once __DIR__ . '/../manifold/src/Links.php';
 require_once __DIR__ . '/../manifold/src/Profile.php';
 require_once __DIR__ . '/../manifold/src/EmojiTheme.php';
 require_once __DIR__ . '/../manifold/src/Templates.php';
 require_once __DIR__ . '/../manifold/src/Delivery.php';
+require_once __DIR__ . '/../manifold/src/MiniApp.php';
+require_once __DIR__ . '/../manifold/src/WebhookGuard.php';
+require_once __DIR__ . '/../manifold/src/Iranpay1.php';
+require_once __DIR__ . '/../manifold/src/SubAddress.php';
+require_once __DIR__ . '/../manifold/src/Tls.php';
 // The Happ button needs the growth centre's settings; it has no say in these checks.
 if (!class_exists('ManifoldSales')) {
     final class ManifoldSales
@@ -195,6 +205,51 @@ $map = ['🔐' => '111', '🛍' => '222'];
 check('theme html', ManifoldEmojiTheme::themeHtml('<b>🔐 buy</b> <code>🔐</code> 🛍️', $map), '<b><tg-emoji emoji-id="111">🔐</tg-emoji> buy</b> <code>🔐</code> <tg-emoji emoji-id="222">🛍️</tg-emoji>');
 check('theme keeps existing', ManifoldEmojiTheme::themeHtml('<tg-emoji emoji-id="5">🔐</tg-emoji>', $map), '<tg-emoji emoji-id="5">🔐</tg-emoji>');
 check('key strips selector', ManifoldEmojiTheme::key("🛍\u{FE0F}"), '🛍');
+
+// --- webhook refusals say why ---------------------------------------------------------------
+check('refused: cloudflare', strpos(ManifoldWebhookGuard::explain('ip', ['REMOTE_ADDR' => '172.70.1.2', 'HTTP_CF_CONNECTING_IP' => '149.154.167.1']), 'Cloudflare (172.70.1.2)') !== false, true);
+check('refused: other address', ManifoldWebhookGuard::explain('ip', ['REMOTE_ADDR' => '203.0.113.9']), 'the request came from 203.0.113.9, which is not a Telegram address');
+check('refused: secret', strpos(ManifoldWebhookGuard::explain('secret', []), 'Update') !== false, true);
+
+// --- iranpay1: an authority counts for its own order ----------------------------------------
+$free = fn() => false;
+$taken = fn() => true;
+$order = ['id_order' => 'ab12', 'dec_not_confirmed' => 'A1'];
+check('authority of the order', ManifoldIranpay1::authority($order, 'A1', $taken), 'A1');
+check('authority of another order', ManifoldIranpay1::authority($order, 'A2', $free), null);
+check('no authority', [ManifoldIranpay1::authority($order, '', $free), ManifoldIranpay1::authority($order, ['A1'], $free)], [null, null]);
+check('none stored: a free one', ManifoldIranpay1::authority(['id_order' => 'ab12', 'dec_not_confirmed' => null], 'A9', $free), 'A9');
+check('none stored: another order has it', ManifoldIranpay1::authority(['id_order' => 'ab12', 'dec_not_confirmed' => ''], 'A9', $taken), null);
+check('answer without details fits', ManifoldIranpay1::mismatch(['status' => 100], 'ab12', '5000'), '');
+check('answer in rials or tomans fits', [ManifoldIranpay1::mismatch(['hash_id' => 'ab12', 'amount' => '50,000'], 'ab12', '5000'), ManifoldIranpay1::mismatch(['data' => ['Amount' => 5000]], 'ab12', '5000')], ['', '']);
+check('answer for another order or amount', [ManifoldIranpay1::mismatch(['Hash_id' => 'cd34'], 'ab12', '5000') !== '', ManifoldIranpay1::mismatch(['amount' => 40000], 'ab12', '5000') !== ''], [true, true]);
+
+// --- subscription addresses: what counts as one address -------------------------------------
+check('address: IPv4', ManifoldSubAddress::network('203.0.113.9'), '203.0.113.9');
+check('address: IPv4 in IPv6', ManifoldSubAddress::network('::ffff:203.0.113.9'), '203.0.113.9');
+check('address: IPv6 by its /64', ManifoldSubAddress::network('2001:db8:1:2:aaaa::1'), '2001:db8:1:2::/64');
+
+// --- certificates of panel connections --------------------------------------------------------
+check('tls key', [ManifoldTls::key('https://Panel.example.com/x'), ManifoldTls::key('https://10.0.0.1:2053/mp'), ManifoldTls::key('http://a.example.com')], ['panel.example.com:443', '10.0.0.1:2053', null]);
+check('tls: checked by default', ManifoldTls::options('https://a.example.com/x', []), [CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2]);
+check('tls: a kept key', ManifoldTls::options('https://a.example.com/x', ['pin' => 'sha256//k']), [CURLOPT_SSL_VERIFYPEER => false, CURLOPT_SSL_VERIFYHOST => 0, CURLOPT_PINNEDPUBLICKEY => 'sha256//k']);
+$byName = ManifoldTls::options('https://10.0.0.1:2053/mp/panel?x=1', ['name' => 'p.example.com'], ['Accept: a']);
+check('tls: by the certificate\'s name', [$byName[CURLOPT_URL], $byName[CURLOPT_CONNECT_TO], $byName[CURLOPT_HTTPHEADER], $byName[CURLOPT_SSL_VERIFYPEER], $byName[CURLOPT_SSL_VERIFYHOST]], ['https://p.example.com:2053/mp/panel?x=1', ['p.example.com:2053:10.0.0.1:2053'], ['Accept: a', 'Host: 10.0.0.1:2053'], true, 2]);
+check('tls: name of a certificate', [ManifoldTls::pickName(['10.0.0.1', '*.example.com', 'p.example.com']), ManifoldTls::pickName(['*.example.com']), ManifoldTls::pickName(['10.0.0.1'])], ['p.example.com', 'panel.example.com', null]);
+foreach (['fa', 'en'] as $l) {
+    $texts = (require __DIR__ . "/../manifold/lang/$l.php")['manifold']['tls'];
+    check("tls texts $l", array_diff(['ask', 'btnTrust', 'trusted', 'stale', 'pinnedFirst', 'keptName', 'refusedNew', 'refusedChanged', 'refusedShort'], array_keys($texts)), []);
+}
+
+// --- reseller bots: an update copies vpnbot/update over every reseller bot ---------------------
+// so each Manifold Bot hook of the template new bots are made from must be in the update too.
+$hooks = function (string $file): array {
+    preg_match_all('~// Manifold Bot:.*\n\s*(.+)~', (string) file_get_contents($file), $m);
+    return array_count_values(array_map('trim', $m[1]));
+};
+$updated = $hooks(__DIR__ . '/../vpnbot/update/index.php');
+$missing = array_filter($hooks(__DIR__ . '/../vpnbot/Default/index.php'), fn($n, $line) => ($updated[$line] ?? 0) < $n, ARRAY_FILTER_USE_BOTH);
+check('reseller bots keep their Manifold hooks after an update', array_keys($missing), []);
 
 echo $failures === 0 ? "ok: $count checks\n" : "$failures of $count checks failed\n";
 exit($failures === 0 ? 0 : 1);

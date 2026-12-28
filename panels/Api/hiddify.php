@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../../config.php';
 require_once __DIR__ . '/../../request.php';
+// Manifold Bot: ids are encoded where they go into an address (P1-06).
 #-----------------------------#
 function getdatauser($username, $location)
 {
@@ -11,11 +12,12 @@ function getdatauser($username, $location)
     curl_setopt($ch, CURLOPT_HTTPGET, true);
     curl_setopt($ch, CURLOPT_TIMEOUT_MS, ($GLOBALS['request_exec_timeout'] ?? null) ?: 4000);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, array(
+    $headers = array(
         'Authorization: Basic ' . base64_encode("{$marzban_list_get['secret_code']}:")
-    ));
+    );
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 
-    $output = curl_exec($ch);
+    $output = ManifoldTls::exec($ch, $url, $headers);
     $data_useer = json_decode($output, true);
     if (isset($data_useer['message']))
         return $data_useer;
@@ -66,7 +68,7 @@ function updateuserhi($username, $location, array $data)
     if (!is_array($paneldata) || empty($paneldata['uuid'])) {
         return ['status' => null, 'body' => null, 'error' => 'user not found on panel'];
     }
-    $url = $marzban_list_get['url_panel'] . '/api/v2/admin/user/' . $paneldata['uuid'] . "/";
+    $url = $marzban_list_get['url_panel'] . '/api/v2/admin/user/' . rawurlencode($paneldata['uuid']) . "/";
     $payload = json_encode($data, true);
     $headers = array(
         'Accept: application/json',
@@ -82,7 +84,7 @@ function updateuserhi($username, $location, array $data)
 function removeuserhi($location, $uuid)
 {
     $marzban_list_get = select("marzban_panel", "*", "name_panel", $location, "select");
-    $url = $marzban_list_get['url_panel'] . "/api/v2/admin/user/$uuid/";
+    $url = $marzban_list_get['url_panel'] . '/api/v2/admin/user/' . rawurlencode($uuid) . '/';
     $headers = array(
         'Accept: application/json',
         'Content-Type: application/json',

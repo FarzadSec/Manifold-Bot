@@ -62,7 +62,7 @@ class ManifoldPanelDriver extends BasePanelDriver
         if (empty($client['enable'])) {
             // The panel switches an account off when its volume or time runs out;
             // report the reason, which is what the bot offers a renewal for.
-            if ($expiry > 0 && $expiry <= time() * 1000) {
+            if ($expiry > 0 && $expiry <= ManifoldClock::now() * 1000) {
                 return 'expired';
             }
             if ($total > 0 && $used >= $total) {
@@ -73,7 +73,7 @@ class ManifoldPanelDriver extends BasePanelDriver
         if ($expiry < 0) {
             return 'on_hold';
         }
-        if ($expiry > 0 && $expiry <= time() * 1000) {
+        if ($expiry > 0 && $expiry <= ManifoldClock::now() * 1000) {
             return 'expired';
         }
         if ($total > 0 && $used >= $total) {
@@ -86,7 +86,7 @@ class ManifoldPanelDriver extends BasePanelDriver
     private static function botSubscription($invoice, $domainhosts): ?string
     {
         if (is_array($invoice) && !empty($invoice['id_invoice'])) {
-            return "https://$domainhosts/sub/" . $invoice['id_invoice'];
+            return ManifoldSubAddress::url($invoice, $domainhosts);
         }
         return null;
     }
@@ -374,7 +374,7 @@ class ManifoldPanelDriver extends BasePanelDriver
 
         $expiryMs = intval($client['expiryTime'] ?? 0);
         $expire = $expiryMs > 0 ? intdiv($expiryMs, 1000) : 0;
-        if (in_array('expired', $states, true) && $expiryMs > 0 && $expiryMs <= time() * 1000) {
+        if (in_array('expired', $states, true) && $expiryMs > 0 && $expiryMs <= ManifoldClock::now() * 1000) {
             $status = 'expired';
         } elseif ($expiryMs < 0) {
             $status = 'on_hold';
@@ -528,11 +528,44 @@ class ManifoldPanelDriver extends BasePanelDriver
         $service = (string) $vars['username'];
         $api = $this->api($panel);
         $product = is_array($vars['product'] ?? null) ? $vars['product'] : null;
+        // Renewed into a plan for another number of people: first the accounts that plan has.
+        $invoice = is_array($vars['invoice'] ?? null) ? $vars['invoice'] : ['username' => $service];
+        $target = ManifoldUpgrade::target($panel, $product, $invoice);
+        $reshaped = null;
+        if ($target !== null) {
+            $reshaped = ManifoldUpgrade::reshape($api, $panel, $service, $target);
+            if (!$reshaped['ok']) {
+                return ['status' => false, 'msg' => $reshaped['msg']];
+            }
+        }
         // A renewal also brings the service onto inbounds added to its plan since it was sold.
         $this->attachNewInbounds($api, $panel, $service, $product);
         $volume = self::perAccount($panel, $service, intval($vars['data_limit_new'] ?? 0));
         $expiry = intval($vars['time_new'] ?? 0) * 1000;
-        return $this->applyToAll($api, $panel, $service, fn() => ['totalGB' => $volume, 'expiryTime' => $expiry, 'enable' => true]);
+        $count = count(ManifoldBundle::accounts((string) $panel['code_panel'], $service));
+        $resized = $reshaped !== null && ($reshaped['added'] || $reshaped['pending']);
+        $result = $this->applyToAll($api, $panel, $service, function ($account, $index) use ($volume, $expiry, $reshaped, $resized, $target, $count) {
+            $fields = ['totalGB' => $volume, 'expiryTime' => $expiry, 'enable' => true];
+            if ($resized) {
+                // As a purchase writes them: "<note> | 2/2" on each account of several.
+                $fields['comment'] = trim($reshaped['note'] . ($count > 1 ? ' | ' . ($index + 1) . '/' . $count : ''));
+            }
+            if ($reshaped !== null && ($target['group'] ?? '') !== '') {
+                $fields['group'] = $target['group'];
+            }
+            return $fields;
+        });
+        if (!$result['status']) {
+            if ($reshaped !== null) {
+                ManifoldUpgrade::undo($api, $panel, $service, $reshaped);
+            }
+            return $result;
+        }
+        if ($resized) {
+            $removed = ManifoldUpgrade::finish($api, $panel, $service, $reshaped);
+            $result['manifold'] = ['added' => $reshaped['added'], 'removed' => $removed, 'count' => $count, 'product' => (string) $product['code_product']];
+        }
+        return $result;
     }
 
     public function extraVolume(array $vars)

@@ -1,5 +1,6 @@
 <?php
 
+// Manifold Bot: the bot's own subscription address has a random token (manifold/src/SubAddress.php).
 class WGMatePanelDriver extends BasePanelDriver
 {
     public function create(array $vars)
@@ -29,7 +30,7 @@ class WGMatePanelDriver extends BasePanelDriver
             $data_Output = $data_Output['data'];
             $Output['status'] = 'successful';
             $Output['username'] = $data_Output['username'];
-            $Output['subscription_url'] = $invoice != false ? "https://$domainhosts/sub/" . $invoice['id_invoice'] : rtrim($Get_Data_Panel['url_panel'], '/') . '/sub/' . $data_Output['subToken'];
+            $Output['subscription_url'] = $invoice != false ? ManifoldSubAddress::url($invoice, $domainhosts) : rtrim($Get_Data_Panel['url_panel'], '/') . '/sub/' . $data_Output['subToken'];
             $Output['configs'] = links_wgmate($Get_Data_Panel['name_panel'], $data_Output['id']);
         }
         return $Output;
@@ -63,7 +64,7 @@ class WGMatePanelDriver extends BasePanelDriver
                 'online_at' => $UsernameData['connection'] == "online" ? "online" : $UsernameData['lastHandshakeAt'],
                 'used_traffic' => $UsernameData['usedBytes'],
                 'links' => [],
-                'subscription_url' => $invoice != false ? "https://$domainhosts/sub/" . $invoice['id_invoice'] : rtrim($Get_Data_Panel['url_panel'], '/') . '/sub/' . $UsernameData['subToken'],
+                'subscription_url' => $invoice != false ? ManifoldSubAddress::url($invoice, $domainhosts) : rtrim($Get_Data_Panel['url_panel'], '/') . '/sub/' . $UsernameData['subToken'],
                 'sub_updated_at' => null,
                 'sub_last_user_agent' => null,
                 'uuid' => null,

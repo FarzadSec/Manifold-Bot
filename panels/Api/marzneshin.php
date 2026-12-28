@@ -1,4 +1,5 @@
 <?php
+// Manifold Bot: service names are encoded where they go into an address (P1-06).
 #-----------------------------#
 function token_panelm($code_panel){
     $panel = select("marzban_panel","*","code_panel",$code_panel,"select");
@@ -28,7 +29,7 @@ function token_panelm($code_panel){
     );
     $curl_token = curl_init($url_get_token);
     curl_setopt_array($curl_token, $options);
-    $token = curl_exec($curl_token);
+    $token = ManifoldTls::exec($curl_token, $url_get_token, $options[CURLOPT_HTTPHEADER]);
     if (curl_error($curl_token)) {
         $token = [];
         $token['error'] = curl_error($curl_token);
@@ -53,7 +54,7 @@ function getuserm($username_account,$location)
 {
     $marzban_list_get = select("marzban_panel", "*", "name_panel", $location,"select");
     $Check_token = token_panelm($marzban_list_get['code_panel']);
-    $url =  $marzban_list_get['url_panel'].'/api/users/' . $username_account;
+    $url =  $marzban_list_get['url_panel'].'/api/users/' . rawurlencode($username_account);
     $headers = array(
             'accept: application/json'
     );
@@ -68,7 +69,7 @@ function ResetUserDataUsagem($username_account,$location)
 {
     $marzban_list_get = select("marzban_panel", "*", "name_panel", $location,"select");
     $Check_token = token_panelm($marzban_list_get['code_panel']);
-    $url =  $marzban_list_get['url_panel'].'/api/users/' . $username_account.'/reset';
+    $url =  $marzban_list_get['url_panel'].'/api/users/' . rawurlencode($username_account).'/reset';
     $headers = array(
             'accept: application/json'
     );
@@ -82,7 +83,7 @@ function revoke_subm($username_account,$location)
 {
     $marzban_list_get = select("marzban_panel", "*", "name_panel", $location,"select");
     $Check_token = token_panelm($marzban_list_get['code_panel']);
-    $url =  $marzban_list_get['url_panel'].'/api/users/' . $username_account.'/revoke_sub';
+    $url =  $marzban_list_get['url_panel'].'/api/users/' . rawurlencode($username_account).'/revoke_sub';
     $headers = array(
             'accept: application/json'
     );
@@ -188,7 +189,7 @@ function removeuserm($location,$username_account)
 {
     $marzban_list_get = select("marzban_panel", "*", "name_panel", $location,"select");
     $Check_token = token_panelm($marzban_list_get['code_panel']);
-    $url =  $marzban_list_get['url_panel'].'/api/users/'.$username_account;
+    $url =  $marzban_list_get['url_panel'].'/api/users/'.rawurlencode($username_account);
     $headers = array(
             'accept: application/json'
     );
@@ -204,7 +205,7 @@ function Modifyuserm($location,$username_account,array $data)
     $marzban_list_get = select("marzban_panel", "*", "name_panel", $location,"select");
     $Check_token = token_panelm($marzban_list_get['code_panel']);
     $payload = json_encode($data);
-    $url =  $marzban_list_get['url_panel'].'/api/users/'.$username_account;
+    $url =  $marzban_list_get['url_panel'].'/api/users/'.rawurlencode($username_account);
     $headers = array(
             'accept: application/json',
             'Content-Type: application/json'
@@ -220,7 +221,7 @@ function enableuser($location,$username_account)
 {
     $marzban_list_get = select("marzban_panel", "*", "name_panel", $location,"select");
     $Check_token = token_panelm($marzban_list_get['code_panel']);
-    $url =  $marzban_list_get['url_panel'].'/api/users/'.$username_account.'/enable';
+    $url =  $marzban_list_get['url_panel'].'/api/users/'.rawurlencode($username_account).'/enable';
     $headers = array(
             'accept: application/json',
             'Content-Type: application/json'
@@ -235,7 +236,7 @@ function disableduser($location,$username_account)
 {
     $marzban_list_get = select("marzban_panel", "*", "name_panel", $location,"select");
     $Check_token = token_panelm($marzban_list_get['code_panel']);
-    $url =  $marzban_list_get['url_panel'].'/api/users/'.$username_account.'/disable';
+    $url =  $marzban_list_get['url_panel'].'/api/users/'.rawurlencode($username_account).'/disable';
     $headers = array(
             'accept: application/json',
             'Content-Type: application/json'

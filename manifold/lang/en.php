@@ -5,6 +5,12 @@
 
 return array_replace_recursive([
     'manifold' => [
+        // The button that opens the customer's subscription page (manifold/src/MiniApp.php).
+        'miniApp' => [
+            'intro' => '📱 Every config and a step-by-step connection guide are on your subscription page:',
+            'open' => '📱 Full subscription and connection guide',
+            'openNumbered' => '📱 User {n}: subscription and connection guide',
+        ],
         'admin' => [
             'askUrl' => "🌐 Send the Manifold panel's address with its base path.\nExample: <code>https://panel.example.com:2053/mpanel</code>\n\nIt is the address you open the panel's login page with.",
             'askToken' => "🔑 Send the panel's API token.\n\nCreate one in the panel: <b>Settings → API Tokens → New token</b> (admin scope)\nor on the panel's server: <code>manifold setting -getApiToken -tokenName bot</code>",
@@ -157,6 +163,32 @@ If every service was found, press the button below.',
             'noPremiumEmoji' => '⛔️ No premium emoji in this message. Pick them from Telegram\'s premium emoji panel.',
             'emojiAdded' => '✅ Now animated: {emoji}',
         ],
+        // The certificate check of panel connections (manifold/src/Tls.php).
+        'tls' => [
+            'ask' => "🔐 <b>This address has no public certificate</b>\nNo public authority vouches for the certificate of <code>{host}</code> (self-signed, expired, without its full chain, or for another name).\n\nNames: <code>{names}</code>\nIssuer: {issuer}\nValid until: {until}\nSHA-256 fingerprint:\n<code>{fp}</code>\n\nCompare the fingerprint with the certificate on the panel's server. On that server:\n<code>openssl x509 -noout -fingerprint -sha256 -in cert.pem</code>\n\nIf they are the same, confirm it; from then on the bot accepts only this certificate from this address.",
+            'btnTrust' => '✅ Trust this certificate',
+            'trusted' => '✅ The certificate of <code>{host}</code> is saved. From now on the bot accepts only this one from this address (a valid public certificate is always accepted).',
+            'stale' => 'This address shows yet another certificate by now; confirm the newer message.',
+            'pinnedFirst' => "🔐 <b>A panel's certificate was saved</b>\nFrom this version on the bot checks the certificates of panels. <code>{host}</code> has no public certificate, so the one it showed now was saved for it, and only this one is accepted from now on.\n\nNames: <code>{names}</code>\nIssuer: {issuer}\nValid until: {until}\nSHA-256 fingerprint:\n<code>{fp}</code>\n\nYou do not have to do anything. To be sure, compare it with the certificate on the panel's server; if it differs, change the panel's password or token.",
+            'keptName' => "🔐 <b>A panel's certificate was saved</b>\nFrom this version on the bot checks the certificates of panels. The certificate of <code>{host}</code> is valid, but for the name <code>{name}</code>, not for this address. From now on only a valid certificate for that name is accepted from this address; renewing it needs nothing from you.\n\nIssuer: {issuer}\nValid until: {until}\nSHA-256 fingerprint:\n<code>{fp}</code>\n\nYou do not have to do anything, unless that name is not your panel's.",
+            'refusedNew' => "⛔️ <b>The bot did not connect to <code>{host}</code>: its certificate is not confirmed</b>\nNo public authority vouches for this certificate and you have not confirmed it. Until then buying, renewing and showing services of this panel does not work; the panel's token and password were not sent.\n\nNames: <code>{names}</code>\nIssuer: {issuer}\nValid until: {until}\nSHA-256 fingerprint:\n<code>{fp}</code>\n\nIf this is the certificate on the panel's server, press the button below. Better still: get a public certificate for the panel's domain.",
+            'refusedChanged' => "⛔️ <b>The certificate of <code>{host}</code> has changed and the bot did not connect</b>\nEither you changed the panel's certificate, or somebody is between the bot and the panel. Until you confirm it, buying, renewing and showing services of this panel does not work; the panel's token and password were not sent.\n\nNew certificate:\nNames: <code>{names}</code>\nIssuer: {issuer}\nValid until: {until}\nSHA-256 fingerprint:\n<code>{fp}</code>\n\nFingerprint until now:\n<code>{old}</code>\n\nPress the button below only if you changed the certificate yourself.",
+            'refusedShort' => "The SSL certificate of {host} is not confirmed or has changed; the bot's separate message to its owner has the fingerprint and a button to confirm it.",
+        ],
+        // table.php opened in a browser (manifold/src/Maintenance.php).
+        'maintenance' => [
+            'ask' => 'This page brings the database tables up to date and sets the webhook again. Enter the bot token (the one BotFather gave you).',
+            'wrong' => 'This is not the bot token.',
+            'button' => 'Update',
+            'done' => '✅ The database tables are up to date and the webhook is set.',
+        ],
+        // Refusals of the security checks (P1-01, P2-03).
+        'security' => [
+            'ticketNotYours' => '⛔️ This message is not for you. Only the support of this department or its sender can answer it.',
+            'roleTooLow' => '⛔️ Only an administrator or a Seller admin can do this.',
+            'cronCurl' => "If your host's cron can only fetch an address (curl), use this line:\n<code>%s</code>",
+            'cronStopped' => "⚠️ <b>The bot's cron has not run for over 10 minutes</b>\n\nWithout it, payment checks, service activation, notifications and automatic deletion do not run.\n\nFrom this version the cron address carries a key and a request without it is refused. If your host's cron job fetches the address with curl, replace its line with this one:\n<code>%s</code>\n\nOn a server (VPS) use this line:\n<code>%s</code>",
+        ],
         'delivery' => [
             'header' => '✅ <b>Your service is ready</b>',
             'headerTest' => '🎁 <b>Your test account is ready</b>',
@@ -178,6 +210,10 @@ If every service was found, press the button below.',
             'accountLine' => '{n}. {email} · {status} · used {used}',
             'appLine' => '📱 App sign-in: this service\'s subscription link + username {username}',
             'resendButton' => '📦 Get the connection details again',
+            'headerAdded' => "➕ <b>Connection details of the new user</b>\nYour service now has {count} users; each one connects with their own details.",
+            'accountsRemoved' => 'ℹ️ With the new plan your service has {count} user(s). {list} no longer connects.',
+            'accountsWillGo' => "⚠️ <b>This plan is for {count} user(s).</b>\nWith this renewal this account is removed at once and stops connecting:\n{list}",
+            'accountsWillGoMany' => "⚠️ <b>This plan is for {count} user(s).</b>\nWith this renewal these accounts are removed at once and stop connecting:\n{list}",
         ],
         'plan' => [
             'locations' => '🌍 Locations: {v}',

@@ -109,7 +109,8 @@ function validate_telegram_init_data($rawData, string $botToken): array
     if ($authDate <= 0) {
         throw new RuntimeException('Telegram init data is missing auth_date');
     }
-    if (time() - $authDate > 86400) {
+    // Manifold Bot: sign-in data is taken for an hour after Telegram made it (P2-09).
+    if (time() - $authDate > 3600) {
         throw new RuntimeException('Telegram init data has expired');
     }
 
@@ -266,7 +267,9 @@ try {
     ]);
 }
 
-update('user', 'token', $randomString, 'id', $userId);
+// Manifold Bot: a session lasts a day; the Mini App signs in again when it is opened (P2-09).
+$pdo->prepare('UPDATE user SET token = ?, token_expire = ? WHERE id = ?')->execute([$randomString, time() + 86400, $userId]);
+clearSelectCache('user');
 
 respond_json(200, [
     'status' => true,

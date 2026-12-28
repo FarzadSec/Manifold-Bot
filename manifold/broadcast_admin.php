@@ -128,7 +128,7 @@ if ($datain === 'startaction') {
     if (!is_array($data) || !in_array($data['typeservice'] ?? '', $mbTypes, true) || !isset($data['message'])) {
         return false;
     }
-    if (is_file('cronbot/info') && is_file('cronbot/users.json')) {
+    if (is_file('cronbot/info.json') && is_file('cronbot/users.json')) {
         telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id ?? '', 'text' => ManifoldGrowth::t('broadcastBusy'), 'show_alert' => true]);
         return true;
     }
@@ -146,7 +146,7 @@ if ($datain === 'startaction') {
         $info['btnmessage'] = $data['btntypemessage'] ?? 'none';
     }
     file_put_contents('cronbot/users.json', json_encode($ids));
-    file_put_contents('cronbot/info', json_encode($info, JSON_UNESCAPED_UNICODE));
+    file_put_contents('cronbot/info.json', json_encode($info, JSON_UNESCAPED_UNICODE));
     return true;
 }
 

@@ -207,7 +207,9 @@ function inv_invoice_add(array $data, string $method): void
         sendJsonResponse(false, "panel code not found", []);
     }
     $DataUserOut = $ManagePanel->DataUser($panel['name_panel'], $data['username']);
+    $madeOnPanel = false;
     if (!is_array($DataUserOut) || ($DataUserOut['status'] ?? null) == "Unsuccessful") {
+        $madeOnPanel = true;
         $datetimestep = strtotime("+" . $product['Service_time'] . "days");
         $datetimestep = $product['Service_time'] == 0 ? 0 : strtotime(date("Y-m-d H:i:s", $datetimestep));
         $datac = array(
@@ -251,6 +253,13 @@ function inv_invoice_add(array $data, string $method): void
         ':status' => 'active',
         ':notifctions' => $notifctions
     ]);
+    // Manifold Bot: the name was taken meanwhile (unique service name): no panel account without its invoice.
+    if ($stmt->rowCount() !== 1) {
+        if ($madeOnPanel) {
+            $ManagePanel->RemoveUser($panel['name_panel'], $data['username']);
+        }
+        sendJsonResponse(false, "User exists in the database.", []);
+    }
 
     sendJsonResponse(true, "Successful");
 }

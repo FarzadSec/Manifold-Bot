@@ -23,7 +23,11 @@ return [
         Status varchar(200) NULL,
         id_payment varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
         payable_amount varchar(20) NULL,
-        discount_code varchar(200) NULL
+        discount_code varchar(200) NULL,
+        sub_token varchar(64) NULL,
+        sub_by_id TINYINT NOT NULL DEFAULT 0,
+        username_shared TINYINT NOT NULL DEFAULT 0,
+        username_claim varchar(300) AS (IF(username_shared = 0 AND username <> '', username, NULL)) STORED
         SQL,
     'columns' => [
         ['time_sell', null, 'VARCHAR(200)'],
@@ -38,5 +42,13 @@ return [
         ['id_payment', null, 'VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL'],
         ['payable_amount', null, 'VARCHAR(20) NULL'],
         ['discount_code', null, 'VARCHAR(200) NULL'],
+        // Manifold Bot: the subscription address's own token; services that are here when the
+        // column is added keep the invoice id as an address too.
+        ['sub_token', null, 'VARCHAR(64) NULL'],
+        ['sub_by_id', '1', 'TINYINT NOT NULL DEFAULT 0'],
+        // Manifold Bot: one invoice per service name (uniq_invoice_username_claim). Names an older
+        // database already holds twice are marked shared by migration 019 and keep both rows.
+        ['username_shared', null, 'TINYINT NOT NULL DEFAULT 0'],
+        ['username_claim', null, "VARCHAR(300) AS (IF(username_shared = 0 AND username <> '', username, NULL)) STORED"],
     ],
 ];

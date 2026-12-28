@@ -1,6 +1,8 @@
 <?php
 require_once 'vendor/autoload.php';
 require 'config.php';
+// Manifold Bot: panel certificates are checked (manifold/src/Tls.php).
+require_once __DIR__ . '/manifold/src/Tls.php';
 ini_set('error_log', 'error_log');
 
 const MIN_PHP_VERSION = PHP_VERSION_ID >= 80500 ? '8.5.12' : '8.4.27';
@@ -773,6 +775,20 @@ function invoiceBelongsToUser($invoice, $userId)
 {
     return is_array($invoice) && isset($invoice['id_user']) && (string) $invoice['id_user'] === (string) $userId;
 }
+// Manifold Bot: who may answer a support ticket (P1-01): its department's support account
+// or an admin; and who may reply in it: the customer who opened it.
+function ticketBelongsToSupport($ticket, $userId, $adminIds)
+{
+    if (!is_array($ticket) || !isset($ticket['idsupport'])) {
+        return false;
+    }
+    return (string) $ticket['idsupport'] === (string) $userId
+        || in_array((string) $userId, array_map('strval', (array) $adminIds), true);
+}
+function ticketBelongsToCustomer($ticket, $userId)
+{
+    return is_array($ticket) && isset($ticket['iduser']) && (string) $ticket['iduser'] === (string) $userId;
+}
 function cubepayFeeValue()
 {
     $raw = config_get('pay', "feeternado") ?? '0';
@@ -1023,11 +1039,10 @@ function outputlink($text)
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_TIMEOUT_MS, ($GLOBALS['request_exec_timeout'] ?? null) ?: 10000);
     curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
     $userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36';
     curl_setopt($ch, CURLOPT_USERAGENT, $userAgent);
-    $response = curl_exec($ch);
+    // Manifold Bot: the certificate is checked; a subscription server's own one is kept on first sight.
+    $response = ManifoldTls::exec($ch, (string) $text, [], ['first' => true]);
     if ($response === false) {
         return null;
     } else {
@@ -1066,14 +1081,14 @@ function consumeDiscountCode($code, $userId): bool
     if ($stmt->rowCount() !== 1) {
         return false;
     }
-    $pdo->prepare("INSERT INTO giftcodeconsumed (id_user, code) VALUES (?, ?)")->execute([$userId, $code]);
+    $pdo->prepare("INSERT INTO giftcodeconsumed (id_user, code, scope) VALUES (?, ?, 'sell')")->execute([$userId, $code]);
     return true;
 }
 function releaseDiscountCode($code, $userId): void
 {
     global $pdo;
     $pdo->prepare("UPDATE discountsell SET usedDiscount = CAST(usedDiscount AS UNSIGNED) - 1 WHERE codeDiscount = ? AND CAST(usedDiscount AS UNSIGNED) > 0")->execute([$code]);
-    $pdo->prepare("DELETE FROM giftcodeconsumed WHERE id_user = ? AND code = ? LIMIT 1")->execute([$userId, $code]);
+    $pdo->prepare("DELETE FROM giftcodeconsumed WHERE id_user = ? AND code = ? AND (scope = 'sell' OR scope IS NULL) LIMIT 1")->execute([$userId, $code]);
     clearSelectCache('discountsell');
 }
 function cancelPendingGatewayOrders($id_user): void
@@ -1385,7 +1400,7 @@ function DirectPayment($order_id, $image = 'images.jpg')
         }
         if ($Payment_report['Payment_Method'] == "cart to cart" or $Payment_report['Payment_Method'] == "arze digital offline") {
             update("invoice", "Status", "active", "id_invoice", $get_invoice['id_invoice']);
-            $textconfrom = sprintf($textbotlang['Admin']['reportgroup']['paymentConfirmedService'], $username_ac, $get_invoice['Service_location'], $Balance_id['id'], $Payment_report['id_order'], $Balance_id['username'], $Balance_id['Balance'], $format_price_cart, $Payment_report['dec_not_confirmed']);
+            $textconfrom = sprintf($textbotlang['Admin']['reportgroup']['paymentConfirmedService'], $username_ac, $get_invoice['Service_location'], $Balance_id['id'], $Payment_report['id_order'], $Balance_id['username'], $Balance_id['Balance'], $format_price_cart, tgHtml($Payment_report['dec_not_confirmed']));
             if (!isTelegramChatIdEmpty($from_id) && intval($message_id) != 0) {
                 Editmessagetext($from_id, $message_id, $textconfrom, $Confirm_pay);
             }
@@ -1405,10 +1420,6 @@ function DirectPayment($order_id, $image = 'images.jpg')
             $stmt = $pdo->prepare("SELECT * FROM product WHERE (Location = :mp2 OR Location = '/all') AND agent= :mp3 AND code_product = :mp4");
             $stmt->execute([':mp2' => $nameloc['Service_location'], ':mp3' => $Balance_id['agent'], ':mp4' => $codeproduct]);
             $prodcut = $stmt->fetch(PDO::FETCH_ASSOC);
-        }
-        if ($nameloc['name_product'] == $textbotlang['common']['labels']['testServiceFn']) {
-            update("invoice", "name_product", $prodcut['name_product'], "id_invoice", $nameloc['id_invoice']);
-            update("invoice", "price_product", $prodcut['price_product'], "id_invoice", $nameloc['id_invoice']);
         }
         $extend = $ManagePanel->extend($marzban_list_get['Methodextend'], $prodcut['Volume_constraint'], $prodcut['Service_time'], $nameloc['username'], $prodcut['code_product'], $marzban_list_get['code_panel']);
         if ($extend['status'] == false) {
@@ -1436,6 +1447,11 @@ function DirectPayment($order_id, $image = 'images.jpg')
 
         update("service_other", "output", json_encode($extend), "id", $service_order['id']);
         update("service_other", "status", "paid", "id", $service_order['id']);
+        // Manifold Bot: a renewed test takes the plan's name only once the renewal is done.
+        if ($nameloc['name_product'] == $textbotlang['common']['labels']['testServiceFn']) {
+            update("invoice", "name_product", $prodcut['name_product'], "id_invoice", $nameloc['id_invoice']);
+            update("invoice", "price_product", $prodcut['price_product'], "id_invoice", $nameloc['id_invoice']);
+        }
         if (!empty($serviceParams['discount_code'])) {
             $text_report = sprintf($textbotlang['Admin']['reportgroup']['discountCodeUsedFn'], $Balance_id['username'], $Balance_id['id'], $serviceParams['discount_code']);
             if (strlen($setting['Channel_Report']) > 0) {
@@ -1472,6 +1488,8 @@ function DirectPayment($order_id, $image = 'images.jpg')
         $priceproductformat = number_format($prodcut['price_product']);
         $textextend = sprintf($textbotlang['users']['extend']['successFn'], $usernamepanel, $prodcut['name_product'], $priceproductformat);
         sendmessage($Balance_id['id'], $textextend, $keyboardextendfnished, 'HTML');
+        // Manifold Bot: the people a renewal into a plan for more added get their configs now.
+        ManifoldUpgrade::notify($marzban_list_get, $nameloc['username'], $extend, $Balance_id['id']);
         if (intval($setting['scorestatus']) == 1 and !in_array($Balance_id['id'], $admin_ids)) {
             sendmessage($Balance_id['id'], $textbotlang['users']['affiliates']['pointsEarned2Alt'], null, 'html');
             $scorenew = $Balance_id['score'] + 2;
@@ -1490,7 +1508,7 @@ function DirectPayment($order_id, $image = 'images.jpg')
         update("invoice", "Status", "active", "id_invoice", $nameloc['id_invoice']);
         if ($Payment_report['Payment_Method'] == "cart to cart" or $Payment_report['Payment_Method'] == "arze digital offline") {
 
-            $textconfrom = sprintf($textbotlang['Admin']['reportgroup']['paymentConfirmedRenew'], $usernamepanel, $prodcut['name_product'], $nameloc['Service_location'], $Balance_id['id'], $Payment_report['id_order'], $Balance_id['username'], $Balance_id['Balance'], $format_price_cart, $Payment_report['dec_not_confirmed']);
+            $textconfrom = sprintf($textbotlang['Admin']['reportgroup']['paymentConfirmedRenew'], $usernamepanel, $prodcut['name_product'], $nameloc['Service_location'], $Balance_id['id'], $Payment_report['id_order'], $Balance_id['username'], $Balance_id['Balance'], $format_price_cart, tgHtml($Payment_report['dec_not_confirmed']));
             if (!isTelegramChatIdEmpty($from_id) && intval($message_id) != 0) {
                 Editmessagetext($from_id, $message_id, $textconfrom, $Confirm_pay);
             }
@@ -1614,7 +1632,7 @@ function DirectPayment($order_id, $image = 'images.jpg')
         $Payment_report['price'] = number_format($Payment_report['price'], 0);
         $format_price_cart = $Payment_report['price'];
         if ($Payment_report['Payment_Method'] == "cart to cart" or $Payment_report['Payment_Method'] == "arze digital offline") {
-            $textconfrom = sprintf($textbotlang['Admin']['reportgroup']['newPaymentBalanceFn'], $Balance_id['id'], $Payment_report['id_order'], $Balance_id['username'], $format_price_cart, $Balance_id['Balance'], $Payment_report['dec_not_confirmed']);
+            $textconfrom = sprintf($textbotlang['Admin']['reportgroup']['newPaymentBalanceFn'], $Balance_id['id'], $Payment_report['id_order'], $Balance_id['username'], $format_price_cart, $Balance_id['Balance'], tgHtml($Payment_report['dec_not_confirmed']));
             if (!isTelegramChatIdEmpty($from_id) && intval($message_id) != 0) {
                 Editmessagetext($from_id, $message_id, $textconfrom, $Confirm_pay);
             }
@@ -2092,7 +2110,7 @@ function createInvoiceiranpay1($amount, $id_invoice)
         "CallbackURL" => "https://$domainhosts/payment/iranpay1.php"
     ];
     curl_setopt_array($curl, array(
-        CURLOPT_URL => "https://tetra98.com/api/create_order",
+        CURLOPT_URL => ManifoldIranpay1::base() . "/api/create_order",
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_ENCODING => '',
         CURLOPT_MAXREDIRS => 10,
@@ -2495,7 +2513,8 @@ function qrTempPath($filename)
     if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
         $dir = sys_get_temp_dir();
     }
-    return rtrim($dir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . ltrim($filename, DIRECTORY_SEPARATOR);
+    // Manifold Bot: only the file's own name; "../" in it stays in this folder (P1-05).
+    return rtrim($dir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . basename(str_replace('\\', '/', (string) $filename));
 }
 function sanitize_recursive(array $data): array
 {

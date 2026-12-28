@@ -19,14 +19,15 @@ require_once $Pathfiles . 'vendor/autoload.php';
 $ManagePanel = new ManagePanel();
 
 $text_bot_var = json_decode(file_get_contents('text.json'), true);
+// Manifold Bot: refusals answer 403 and are logged (manifold/src/WebhookGuard.php).
 if (!checktelegramip())
-    die("Unauthorized access");
+    ManifoldWebhookGuard::reject('ip');
 
 $textbotlang = languagechange();
 $dataBase = select("botsaz", "*", "bot_token", $ApiToken, "select");
 $agentWebhookSecret = ensureAgentWebhookSecret($dataBase);
 if (!$agentWebhookSecret['created'] && $agentWebhookSecret['secret'] !== '' && !webhookSecretMatches($agentWebhookSecret['secret']))
-    die("Unauthorized access");
+    ManifoldWebhookGuard::reject('secret');
 if (version_compare(PHP_VERSION, MIN_PHP_VERSION, '<')) {
     if ($callback_query_id)
         telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id]);
@@ -95,13 +96,8 @@ if ($from_id != 0) {
     $randomString = bin2hex(random_bytes(6));
     $date = time();
     $valueverify = 1;
-    if (!is_dir("data/$from_id")) {
-        mkdir("data/$from_id");
-        $data_user = json_encode(array(
-            "Balance" => 0,
-        ));
-        file_put_contents("data/$from_id/$from_id.json", $data_user);
-    }
+    // Manifold Bot: wallets are read and changed under a lock (manifold/src/AgentWallet.php).
+    ManifoldAgentWallet::open(__DIR__, $from_id);
     $stmt = $pdo->prepare("INSERT IGNORE INTO user (id , step,limit_usertest,User_Status,number,Balance,pagenumber,username,agent,message_count,last_message_time,affiliates,affiliatescount,cardpayment,number_username,namecustom,register,verify,codeInvitation,pricediscount,maxbuyagent,joinchannel,score,bottype,status_cron) VALUES (:from_id, 'none',:limit_usertest_all,'Active','none','0','1',:username,'f','0','0','0','0',:showcard,'100','none',:date,:verifycode,:codeInvitation,'0','0','0','0',:bottype,'1')");
     $stmt->bindParam(':bottype', $ApiToken);
     $stmt->bindParam(':from_id', $from_id);
@@ -114,7 +110,7 @@ if ($from_id != 0) {
     $stmt->execute();
 }
 $user = select("user", "*", "id", $from_id, "select");
-$user['Balance'] = json_decode(file_get_contents("data/$from_id/$from_id.json"), true)['Balance'];
+$user['Balance'] = ManifoldAgentWallet::balance(__DIR__, $from_id);
 $usernameinvoice = select("invoice", "username", null, null, "FETCH_COLUMN");
 $buyreport = config_get('topic', "buyreport");
 $reportnight = config_get('topic', "reportnight");
@@ -569,6 +565,8 @@ if ($user['step'] == "createusertest" || preg_match('/locationtest_(.*)/', $data
     } else {
         sendmessage($from_id, $textcreatuser, $usertestinfo, 'HTML');
     }
+    // Manifold Bot: the subscription page with its connection guide, as a Mini App.
+    ManifoldMiniApp::sendAfter($from_id, $marzban_list_get, $dataoutput);
     sendmessage($from_id, $textbotlang['users']['selectoption'], $keyboard, 'HTML');
     step('home', $from_id);
     if (in_array(usernameMethodKey($marzban_list_get['MethodUsername']), ['customTextSequential', 'usernameSequential', 'numericIdSequential', 'agentCustomTextSequential'], true)) {
@@ -1060,6 +1058,12 @@ if ($text == $text_bot_var['btn_keyboard']['buy'] && $setting['active_step_note'
     $stmt = $pdo->prepare("INSERT IGNORE INTO invoice (id_user, id_invoice, username,time_sell, Service_location, name_product, price_product, Volume, Service_time,Status,bottype,note,notifctions) VALUES (?, ?, ?, ?, ?, ?, ?, ?,?,?,?,?,?)");
     $Status = "unpaid";
     $stmt->execute([$from_id, $randomString, $username_ac, $date, $marzban_list_get['name_panel'], $datafactor['name_product'], $datafactor['price_product'], $datafactor['Volume_constraint'], $datafactor['Service_time'], $Status, $ApiToken, $userdate['note'], $notifctions]);
+    // Manifold Bot: the invoice claims the service name; a purchase that lost it starts over (P1-03).
+    if ($stmt->rowCount() !== 1) {
+        sendmessage($from_id, "❌ خطایی رخ داده است مراحل خرید را از اول انجام دهید", $keyboard, 'html');
+        step("home", $from_id);
+        return;
+    }
     if ($datafactor['price_product'] > $user['Balance'] && intval($datafactor['price_product']) != 0) {
         $marzbandirectpay = config_get('shop', "statusdirectpabuy");
         $Balance_prim = $datafactor['price_product'] - $user['Balance'];
@@ -1080,6 +1084,13 @@ if ($text == $text_bot_var['btn_keyboard']['buy'] && $setting['active_step_note'
         step('get_price', $from_id);
         return;
     }
+    // Manifold Bot: both wallets pay before the panel is asked and get it back if it fails (P2-01).
+    $agentCharge = ManifoldAgentWallet::agentCharge($userbotbalance, $datafactor['price_productMain']);
+    $customerCharge = intval($datafactor['price_product']);
+    if (!ManifoldAgentWallet::chargeSale(__DIR__, $userbotbalance, $agentCharge, $from_id, $customerCharge, $admin_ids, $keyboard)) {
+        step("home", $from_id);
+        return;
+    }
     Editmessagetext($from_id, $message_id, "♻️ در حال ساختن سرویس شما...", null);
     $datetimestep = strtotime("+" . $datafactor['Service_time'] . "days");
     if ($datafactor['Service_time'] == 0) {
@@ -1096,6 +1107,7 @@ if ($text == $text_bot_var['btn_keyboard']['buy'] && $setting['active_step_note'
     );
     $dataoutput = $ManagePanel->createUser($marzban_list_get['name_panel'], $datafactor['code_product'], $username_ac, $datac);
     if ($dataoutput['username'] == null) {
+        ManifoldAgentWallet::refundSale(__DIR__, $userbotbalance, $agentCharge, $from_id, $customerCharge);
         $dataoutput['msg'] = json_encode($dataoutput['msg']);
         sendmessage($from_id, $textbotlang['users']['sell']['errorConfig'], $keyboard, 'HTML');
         $texterros = "⭕️ خطای ساخت اشتراک  در ربات نماینده
@@ -1115,7 +1127,7 @@ if ($text == $text_bot_var['btn_keyboard']['buy'] && $setting['active_step_note'
         step('home', $from_id);
         return;
     }
-    update("invoice", "Status", "active", "username", $username_ac);
+    update("invoice", "Status", "active", "id_invoice", $randomString);
     $configqr = "";
     $output_config_link = "";
     $config = "";
@@ -1223,20 +1235,11 @@ if ($text == $text_bot_var['btn_keyboard']['buy'] && $setting['active_step_note'
             }
         }
     }
+    // Manifold Bot: the subscription page with its connection guide, as a Mini App.
+    ManifoldMiniApp::sendAfter($from_id, $marzban_list_get, $dataoutput);
     sendmessage($from_id, $textbotlang['users']['selectoption'], $keyboard, 'HTML');
-    if (intval($userbotbalance['pricediscount']) != 0) {
-        $resultper = ($datafactor['price_productMain'] * $userbotbalance['pricediscount']) / 100;
-        $datafactor['price_productMain'] = $datafactor['price_productMain'] - $resultper;
-    }
-    if (intval($datafactor['price_product']) != 0) {
-        $Balance_prim = $user['Balance'] - $datafactor['price_product'];
-        $userbalance = json_decode(file_get_contents("data/$from_id/$from_id.json"), true);
-        $userbalance['Balance'] = $Balance_prim;
-        file_put_contents("data/$from_id/$from_id.json", json_encode($userbalance));
-    }
-    $Balancebot = $userbotbalance['Balance'] - $datafactor['price_productMain'];
-    $stmt = $pdo->prepare("UPDATE user SET Balance = Balance - :price WHERE id = :id");
-    $stmt->execute([':price' => $datafactor['price_productMain'], ':id' => $userbotbalance['id']]);
+    $Balance_prim = ManifoldAgentWallet::balance(__DIR__, $from_id);
+    $Balancebot = $userbotbalance['Balance'] - $agentCharge;
     if (in_array(usernameMethodKey($marzban_list_get['MethodUsername']), ['customTextSequential', 'usernameSequential', 'numericIdSequential', 'agentCustomTextSequential'], true)) {
         $value = intval($user['number_username']) + 1;
         update("user", "number_username", $value, "id", $from_id);
@@ -1507,6 +1510,8 @@ $textonebuy
     }
     #-----------------------------#
     $keyboardsetting = json_encode($keyboardsetting);
+    // Manifold Bot: the subscription page with its connection guide, as a Mini App.
+    $keyboardsetting = ManifoldMiniApp::onTop($keyboardsetting, $marzban, $DataUserOut);
     if (!in_array($status, ["active", "on_hold", "disabled", "Unknown"])) {
         $textinfo = "وضعیت سرویس : <b>$status_var</b>
 نام کاربری سرویس : {$DataUserOut['username']}
@@ -1727,6 +1732,8 @@ $output
 🔋 حجم تمدید :{$datapish['Volume_constraint']} گیگ
 💸 موجودی کیف پول : {$user['Balance']}
 ✅ برای تایید و تمدید سرویس روی دکمه زیر کلیک کنید";
+    // Manifold Bot: a plan for fewer people says which accounts go, before the customer pays.
+    $textextend .= ManifoldUpgrade::removalNotice($marzban_list_get, $datapish, $nameloc);
     $keyboardextend = json_encode([
         'inline_keyboard' => [
             [
@@ -1842,9 +1849,17 @@ $output
         step('get_price', $from_id);
         return;
     }
+    // Manifold Bot: both wallets pay before the panel is asked and get it back if it fails (P2-01).
+    $agentCharge = ManifoldAgentWallet::agentCharge($userbotbalance, $datafactor['price_productMain']);
+    $customerCharge = intval($datafactor['price_product']);
+    if (!ManifoldAgentWallet::chargeSale(__DIR__, $userbotbalance, $agentCharge, $from_id, $customerCharge, $admin_ids, $keyboard)) {
+        step("home", $from_id);
+        return;
+    }
     $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username']);
     $extend = $ManagePanel->extend($marzban_list_get['Methodextend'], $datafactor['Volume_constraint'], $datafactor['Service_time'], $nameloc['username'], $datafactor['code_product'], $marzban_list_get['code_panel']);
     if ($extend['status'] == false) {
+        ManifoldAgentWallet::refundSale(__DIR__, $userbotbalance, $agentCharge, $from_id, $customerCharge);
         $extend['msg'] = json_encode($extend['msg']);
         $textreports = "
 خطای تمدید سرویس در ربات نماینده
@@ -1876,19 +1891,7 @@ $output
     $type = "extend_user";
     $stmt->execute([$from_id, $nameloc['username'], $value, $type, $dateacc, $datafactor['price_product'], json_encode($extend)]);
     update("invoice", "Status", "active", "id_invoice", $id_invoice);
-    if (intval($datafactor['price_product']) != 0) {
-        $Balance_prim = $user['Balance'] - $datafactor['price_product'];
-        $userbalance = json_decode(file_get_contents("data/$from_id/$from_id.json"), true);
-        $userbalance['Balance'] = $Balance_prim;
-        file_put_contents("data/$from_id/$from_id.json", json_encode($userbalance));
-    }
-    if (intval($userbotbalance['pricediscount']) != 0) {
-        $resultper = ($datafactor['price_productMain'] * $userbotbalance['pricediscount']) / 100;
-        $datafactor['price_productMain'] = $datafactor['price_productMain'] - $resultper;
-    }
-    $Balancebot = $userbotbalance['Balance'] - $datafactor['price_productMain'];
-    $stmt = $pdo->prepare("UPDATE user SET Balance = Balance - :price WHERE id = :id");
-    $stmt->execute([':price' => $datafactor['price_productMain'], ':id' => $userbotbalance['id']]);
+    $Balancebot = $userbotbalance['Balance'] - $agentCharge;
     $keyboardextendfnished = json_encode([
         'inline_keyboard' => [
             [
@@ -1900,7 +1903,7 @@ $output
         ]
     ]);
     $priceproductformat = number_format($datafactor['price_product']);
-    $balanceformatsell = number_format($userbalance = json_decode(file_get_contents("data/$from_id/$from_id.json"), true)['Balance']);
+    $balanceformatsell = number_format(ManifoldAgentWallet::balance(__DIR__, $from_id));
     $balanceformatsellbefore = number_format($user['Balance'], 0);
     $textextend = "✅ تمدید برای سرویس شما با موفقیت صورت گرفت
  
@@ -1909,6 +1912,8 @@ $output
 ▫️مبلغ تمدید $priceproductformat تومان
 ";
     sendmessage($from_id, $textextend, $keyboardextendfnished, 'HTML');
+    // Manifold Bot: the people a renewal into a plan for more added get their configs now.
+    ManifoldUpgrade::notify($marzban_list_get, $nameloc['username'], $extend, $from_id);
     $timejalali = jdate('Y/m/d H:i:s');
     $text_report = "📣 جزئیات تمدید اکانت در ربات نماینده ثبت شد .
     

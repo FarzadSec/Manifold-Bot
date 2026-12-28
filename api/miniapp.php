@@ -59,7 +59,8 @@ if ($tokencheck === '') {
 // Authenticate before touching anything else: the session token, not the
 // client-supplied user_id, decides whose account this request acts on.
 $usercheck = select('user', "*", "token", $tokencheck, "select");
-if (!$usercheck || !is_string($usercheck['token']) || !hash_equals($usercheck['token'], $tokencheck)) {
+// Manifold Bot: a session ends at token_expire (api/verify.php, P2-09).
+if (!$usercheck || !is_string($usercheck['token']) || !hash_equals($usercheck['token'], $tokencheck) || (int) ($usercheck['token_expire'] ?? 0) < time()) {
     http_response_code(403);
     echo json_encode([
         'status' => false,
@@ -1014,6 +1015,16 @@ function mini_purchase(array $data, string $method): void
         $date = time();
         $custom_note = isset($data['custom_note']) && strlen(strval($data['custom_note'])) > 1 ? $data['custom_note'] : null;
         $stmt->execute([$user_info['id'], $randomString, $username_ac, $date, $panel['name_panel'], $product['name_product'], $price_product, $product['Volume_constraint'], $product['Service_time'], $Status, $custom_note, $user_info['affiliates'], $notifctions]);
+        // Manifold Bot: the invoice claims the service name; another purchase holds it (P1-03).
+        if ($stmt->rowCount() !== 1) {
+            $refundOnFailure();
+            http_response_code(500);
+            echo json_encode(array(
+                'status' => false,
+                'msg' => $textbotlang['users']['sell']['usernameExists']
+            ));
+            return;
+        }
         $datetimestep = strtotime("+" . $product['Service_time'] . "days");
         if ($product['Service_time'] == 0) {
             $datetimestep = 0;

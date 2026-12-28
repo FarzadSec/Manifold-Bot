@@ -66,7 +66,22 @@ function mirza_cron_dispatcher_command(string $seed = ''): string
     return '* * * * * sleep ' . $sleep . '; ' . $php . ' ' . $path . ' >/dev/null 2>&1';
 }
 
-function mirza_cron_dispatcher_curl_command(string $baseUrl): string
+// Manifold Bot: over the web run.php starts only with this key, made once and kept in the
+// bot's settings beside the webhook secret (P2-04).
+function mirza_cron_secret(PDO $pdo): string
 {
-    return '* * * * * curl -s ' . rtrim($baseUrl, '/') . '/cronbot/run.php > /dev/null 2>&1';
+    $read = $pdo->prepare("SELECT value FROM config WHERE scope = 'setting' AND name = 'cron_secret'");
+    $read->execute();
+    $secret = (string) $read->fetchColumn();
+    if ($secret === '') {
+        $pdo->prepare("INSERT IGNORE INTO config (scope, name, value) VALUES ('setting', 'cron_secret', ?)")->execute([bin2hex(random_bytes(24))]);
+        $read->execute();
+        $secret = (string) $read->fetchColumn();
+    }
+    return $secret;
+}
+
+function mirza_cron_dispatcher_curl_command(string $baseUrl, string $secret): string
+{
+    return '* * * * * curl -s ' . rtrim($baseUrl, '/') . '/cronbot/run.php?key=' . rawurlencode($secret) . ' > /dev/null 2>&1';
 }

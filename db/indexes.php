@@ -6,6 +6,8 @@ return [
     ['invoice', 'idx_invoice_status', '`Status`(100)'],
     ['invoice', 'idx_invoice_location', '`Service_location`(150)'],
     ['invoice', 'idx_invoice_id_payment', '`id_payment`'],
+    ['invoice', 'idx_invoice_sub_token', '`sub_token`'],
+    ['invoice', 'uniq_invoice_username_claim', '`username_claim`', true],
     ['payment_report', 'idx_payreport_id_user', '`id_user`(100)'],
     ['payment_report', 'idx_payreport_id_order', '`id_order`'],
     ['payment_report', 'idx_payreport_status', '`payment_Status`(100)'],
