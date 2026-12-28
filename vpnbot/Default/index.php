@@ -1056,6 +1056,12 @@ if ($text == $text_bot_var['btn_keyboard']['buy'] && $setting['active_step_note'
     $stmt = $pdo->prepare("INSERT IGNORE INTO invoice (id_user, id_invoice, username,time_sell, Service_location, name_product, price_product, Volume, Service_time,Status,bottype,note,notifctions) VALUES (?, ?, ?, ?, ?, ?, ?, ?,?,?,?,?,?)");
     $Status = "unpaid";
     $stmt->execute([$from_id, $randomString, $username_ac, $date, $marzban_list_get['name_panel'], $datafactor['name_product'], $datafactor['price_product'], $datafactor['Volume_constraint'], $datafactor['Service_time'], $Status, $ApiToken, $userdate['note'], $notifctions]);
+    // Manifold Bot: the invoice claims the service name; a purchase that lost it starts over (P1-03).
+    if ($stmt->rowCount() !== 1) {
+        sendmessage($from_id, "❌ خطایی رخ داده است مراحل خرید را از اول انجام دهید", $keyboard, 'html');
+        step("home", $from_id);
+        return;
+    }
     if ($datafactor['price_product'] > $user['Balance'] && intval($datafactor['price_product']) != 0) {
         $marzbandirectpay = config_get('shop', "statusdirectpabuy");
         $Balance_prim = $datafactor['price_product'] - $user['Balance'];

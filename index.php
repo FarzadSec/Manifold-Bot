@@ -4175,6 +4175,14 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $stmt = $pdo->prepare("INSERT IGNORE INTO invoice (id_user, id_invoice, username,time_sell, Service_location, name_product, price_product, Volume, Service_time,Status,note,refral,notifctions,discount_code) VALUES (?,  ?, ?, ?, ?, ?, ?,?,?,?,?,?,?,?)");
     $Status = "unpaid";
     $stmt->execute([$from_id, $randomString, $username_ac, $date, $marzban_list_get['name_panel'], $info_product['name_product'], $priceproduct, $info_product['Volume_constraint'], $info_product['Service_time'], $Status, $userdate['nameconfig'] ?? null, $user['affiliates'], $notifctions, $discountApplied]);
+    // Manifold Bot: the invoice claims the service name; a purchase that lost it starts over (P1-03).
+    if ($stmt->rowCount() !== 1) {
+        if ($discountApplied !== null) {
+            releaseDiscountCode($discountApplied, $from_id);
+        }
+        sendmessage($from_id, $textbotlang['users']['sell']['restartProcess'], null, 'HTML');
+        return;
+    }
     if ($priceproduct > $user['Balance'] && $user['agent'] != "n2" && intval($priceproduct) != 0) {
         $marzbandirectpay = config_get('shop', "statusdirectpabuy");
         $Balance_prim = $priceproduct - $user['Balance'];
@@ -4266,7 +4274,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         step('home', $from_id);
         return;
     }
-    update("invoice", "Status", "active", "username", $username_ac);
+    update("invoice", "Status", "active", "id_invoice", $randomString);
     $output_config_link = "";
     $config = "";
     $output_config_link = $marzban_list_get['sublink'] == "onsublink" ? $dataoutput['subscription_url'] : "";
