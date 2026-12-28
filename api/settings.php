@@ -78,9 +78,8 @@ function setting_save_setting_shop(array $data, string $method): void
                 if (!preg_match('/^[A-Za-z0-9_]{1,64}$/', $settingField)) {
                     sendJsonResponse(false, "invalid setting name", [], 200);
                 }
-                $columnCheck = $GLOBALS['pdo']->prepare('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?');
-                $columnCheck->execute(['setting', $settingField]);
-                if ((int) $columnCheck->fetchColumn() === 0) {
+                // Manifold Bot: general settings live in the config table; only a name the bot has (P2-10).
+                if (!array_key_exists($settingField, config_all('setting'))) {
                     sendJsonResponse(false, "invalid setting name", [], 200);
                 }
                 config_set('setting', $settingField, $value);
