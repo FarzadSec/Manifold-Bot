@@ -129,6 +129,8 @@ function mb_setup(array $configExtra = []): void
     @unlink(mb_mf_state());
     @unlink(mb_mf_state() . '.down');
     @unlink(mb_mf_state() . '.slow');
+    @unlink(mb_mf_state() . '.delfail');
+    $GLOBALS['mb']['now'] = null;
     @unlink($run . '/error_log');
     @unlink($run . '/cronbot/error_log');
 
@@ -427,12 +429,36 @@ function mb_cb(int $uid, string $data, int $messageId = 777): array
     ]]);
 }
 
+/** The test clock the cron jobs run on (MB_TEST_NOW, see ManifoldClock); null = real time. */
+function mb_clock(?int $now): void
+{
+    $GLOBALS['mb']['now'] = $now;
+}
+
+function mb_now(): int
+{
+    return $GLOBALS['mb']['now'] ?? time();
+}
+
+/** Moves the test clock forward. */
+function mb_tick(int $seconds): int
+{
+    $GLOBALS['mb']['now'] = mb_now() + $seconds;
+    return $GLOBALS['mb']['now'];
+}
+
+function mb_cron_command(string $job): string
+{
+    $clock = isset($GLOBALS['mb']['now']) ? 'MB_TEST_NOW=' . intval($GLOBALS['mb']['now']) . ' ' : '';
+    return 'cd ' . escapeshellarg(mb_run() . '/cronbot') . ' && ' . $clock . 'php ' . escapeshellarg($job . '.php') . ' 2>&1';
+}
+
 /** Runs one cron job script the way the dispatcher does and returns the Bot API calls it made. */
 function mb_cron(string $job): array
 {
     $offset = mb_log_size();
     $out = [];
-    exec('cd ' . escapeshellarg(mb_run() . '/cronbot') . ' && php ' . escapeshellarg($job . '.php') . ' 2>&1', $out, $code);
+    exec(mb_cron_command($job), $out, $code);
     $text = implode("\n", $out);
     if ($code !== 0 || preg_match('/(Fatal error|Uncaught|Parse error|Warning:|Deprecated:)/', $text)) {
         echo "CRON $job ERROR ($code): " . substr($text, 0, 1500) . "\n";
@@ -456,6 +482,28 @@ function mb_php(string $code, string $botPath = ''): string
     $out = mb_sh('php ' . escapeshellarg($script));
     unlink($script);
     return $out;
+}
+
+/** Starts $copies runs of one cron job at the same moment and returns the Bot API calls they made. */
+function mb_cron_parallel(string $job, int $copies): array
+{
+    $offset = mb_log_size();
+    $procs = [];
+    $outs = [];
+    for ($i = 0; $i < $copies; $i++) {
+        $procs[] = proc_open(mb_cron_command($job), [1 => ['pipe', 'w']], $pipes);
+        $outs[$i] = $pipes[1];
+    }
+    foreach ($procs as $i => $p) {
+        $text = stream_get_contents($outs[$i]);
+        fclose($outs[$i]);
+        $code = proc_close($p);
+        if ($code !== 0 || preg_match('/(Fatal error|Uncaught|Parse error|Warning:|Deprecated:)/', (string) $text)) {
+            echo "CRON $job ERROR ($code): " . substr((string) $text, 0, 1500) . "\n";
+            $GLOBALS['mb']['fail']++;
+        }
+    }
+    return mb_calls_since($offset);
 }
 
 /** Texts (and captions) of messages delivered in $calls (not those the API refused), optionally to one chat. */
@@ -635,6 +683,41 @@ function mb_tg_left(array $userIds): void
 function mb_mf_slow(int $ms): void
 {
     $ms > 0 ? file_put_contents(mb_mf_state() . '.slow', (string) $ms) : @unlink(mb_mf_state() . '.slow');
+}
+
+/** Adds an account straight to the fake panel, as one made by hand on the panel would be. */
+function mb_mf_add(string $email, array $client, array $inboundIds = [1], int $used = 0): void
+{
+    $fp = fopen(mb_mf_state(), 'c+');
+    flock($fp, LOCK_EX);
+    $state = json_decode((string) stream_get_contents($fp), true) ?: ['clients' => []];
+    $client = array_merge(['email' => $email, 'id' => sprintf('%08x-0000-4000-8000-000000000000', crc32($email)), 'subId' => substr(md5($email), 0, 16), 'enable' => true, 'totalGB' => 0, 'expiryTime' => 0], $client);
+    $state['clients'][$email] = ['client' => $client, 'inboundIds' => $inboundIds, 'used' => $used, 'lastOnline' => 0];
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
+    flock($fp, LOCK_UN);
+    fclose($fp);
+}
+
+/** Deletes an account from the fake panel, as an admin deleting it by hand would. */
+function mb_mf_remove(string $email): void
+{
+    $fp = fopen(mb_mf_state(), 'c+');
+    flock($fp, LOCK_EX);
+    $state = json_decode((string) stream_get_contents($fp), true) ?: ['clients' => []];
+    unset($state['clients'][$email]);
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
+    flock($fp, LOCK_UN);
+    fclose($fp);
+}
+
+/** Makes the fake panel refuse deletions (true) or accept them again (false). */
+function mb_mf_delete_fails(bool $fail): void
+{
+    $fail ? touch(mb_mf_state() . '.delfail') : @unlink(mb_mf_state() . '.delfail');
 }
 
 /** Puts the fake panel down (true) or back up (false). */

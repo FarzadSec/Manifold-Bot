@@ -38,35 +38,29 @@ class ServiceMonitor
             return;
         $stmtCron = $this->pdo->prepare("UPDATE invoice SET time_cron = ? WHERE id_invoice = ?");
         foreach ($invoices as $invoice) {
-            if ($invoice['time_cron'] != null && (time() - $invoice['time_cron']) < 1600)
+            // Manifold Bot: one cron run at a time per invoice, and only a service's current
+            // invoice; warnings, the end of a service and its deletion: manifold/src/Retention.php
+            // and Lifecycle.php, which replace the single warnings and removals below.
+            $claim = ManifoldLifecycle::claim($invoice, 1600);
+            if ($claim === null)
                 continue;
-            $stmtCron->execute([time(), $invoice['id_invoice']]);
+            $stmtCron->execute([ManifoldClock::now(), $invoice['id_invoice']]);
             clearSelectCache('invoice');
-            $check_send = json_decode($invoice['notifctions'], true);
-            $data = $this->processInvoice($invoice);
-            if (!is_array($data))
+            if (!ManifoldLifecycle::isCurrent($invoice))
                 continue;
-            $result = false;
-            // Manifold Bot: several reminders, an end-of-service message and win-back
-            // (manifold/src/Retention.php) replace the single volume and time warnings.
-            if (ManifoldRetention::enabled()) {
-                ManifoldRetention::check($data['invoice'], $data['user'], $data['userData'], (array) $this->status_cron, $this->setting);
-                $check_send = ['volume' => true, 'time' => true];
+            $data = $this->processInvoice($invoice);
+            if (!is_array($data)) {
+                ManifoldLifecycle::readFailed($invoice);
+                continue;
             }
-            if (!$check_send['volume']) {
-                if ($this->status_cron['volume'])
-                    $result = $this->checkVolumeThreshold($data['invoice'], $data['user'], $data['userData'], $invoice['username']);
+            ManifoldRetention::check($data['invoice'], $data['user'], $data['userData'], (array) $this->status_cron, $this->setting);
+            if (!ManifoldLifecycle::deletes()) {
+                $data['invoice'] = select("invoice", "*", "id_invoice", $invoice['id_invoice'], "select", ['cache' => false]);
+                if ($this->status_cron['remove'])
+                    $this->shouldRemoveService($data['invoice'], $data['user'], $data['userData'], $invoice['username']);
+                if ($this->status_cron['remove_volume'])
+                    $this->shouldRemoveServiceـvolume($data['invoice'], $data['user'], $data['userData'], $invoice['username']);
             }
-            if ($result)
-                $data['invoice'] = select("invoice", "*", "id_invoice", $invoice['id_invoice']);
-            if (!$check_send['time']) {
-                if ($this->status_cron['day'])
-                    $this->checkTimeExpiration($data['invoice'], $data['user'], $data['userData'], $invoice['username']);
-            }
-            if ($this->status_cron['remove'])
-                $this->shouldRemoveService($data['invoice'], $data['user'], $data['userData'], $invoice['username']);
-            if ($this->status_cron['remove_volume'])
-                $this->shouldRemoveServiceـvolume($data['invoice'], $data['user'], $data['userData'], $invoice['username']);
             if ($data['panel']['inboundstatus'] == "oninbounddisable" && $data['panel']['type'] == "marzban" && $data['panel']['version_panel'] != "1")
                 $this->active_inbound_expire($data['invoice'], $data['userData'], $data['panel']);
         }
@@ -75,10 +69,13 @@ class ServiceMonitor
 
     private function getActiveInvoices()
     {
-        $time_hours = time() - 3600;
-        $QUERY = "SELECT * FROM invoice WHERE (Status = 'active' OR Status = 'end_of_time' OR Status = 'end_of_volume' OR Status = 'sendedwarn' OR Status = 'send_on_hold') AND name_product != :testName AND (time_cron <= :timeHours OR time_cron IS NULL) ORDER BY time_cron  LIMIT 30";
+        $time_hours = ManifoldClock::now() - 3600;
+        // Manifold Bot: test accounts are left out whatever language they were taken in.
+        $tests = ManifoldLifecycle::testNames();
+        $testMarks = implode(',', array_fill(0, count($tests), '?'));
+        $QUERY = "SELECT * FROM invoice WHERE (Status = 'active' OR Status = 'end_of_time' OR Status = 'end_of_volume' OR Status = 'sendedwarn' OR Status = 'send_on_hold') AND name_product NOT IN ($testMarks) AND (time_cron <= ? OR time_cron IS NULL) ORDER BY time_cron  LIMIT 30";
         $stmt = $this->pdo->prepare($QUERY);
-        $stmt->execute([':testName' => $this->textBotLang['common']['labels']['testServiceName'], ':timeHours' => $time_hours]);
+        $stmt->execute(array_merge($tests, [$time_hours]));
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
@@ -110,34 +107,13 @@ class ServiceMonitor
         ];
     }
 
-    private function checkVolumeThreshold($invoice, $user, $userData, $username)
-    {
-        $remainingVolume = $userData['data_limit'] - $userData['used_traffic'];
-        $volumeWarningThreshold = $this->setting['volumewarn'] * pow(1024, 3);
-        $isVolumeWarning = $remainingVolume <= $volumeWarningThreshold && $remainingVolume > 0 && in_array($userData['status'], ['active', 'Unknown']);
-
-        if ($isVolumeWarning) {
-            $formattedVolume = formatBytes($remainingVolume);
-            $message = $this->textBotLang['users']['notify']['greeting'] .
-                sprintf($this->textBotLang['users']['notify']['volumeRemaining'], $username, $formattedVolume) .
-                sprintf($this->textBotLang['users']['notify']['volumeActionHint'], $this->text_Purchased_services);
-            $reportMessage = $this->textBotLang['users']['notify']['volumeTitle'] .
-                sprintf($this->textBotLang['users']['notify']['serviceUsername'], $username) .
-                sprintf($this->textBotLang['users']['notify']['serviceStatus'], $userData['status']) .
-                sprintf($this->textBotLang['users']['notify']['remainingVolume'], $formattedVolume);
-            $this->send_notifactions($invoice, $user, $message, true, $invoice['bottype']);
-            $this->sendReportNotification($reportMessage);
-            $this->updateInvoiceStatus("volume", $invoice);
-            return true;
-        }
-    }
     private function shouldRemoveService($invoice, $user, $userData, $username)
     {
         if (!in_array($userData['status'], ['limited', 'expired']))
             return false;
         if (empty($userData['expire']))
             return false;
-        $timeService = $userData['expire'] - time();
+        $timeService = $userData['expire'] - ManifoldClock::now();
         $daysRemaining = intval($timeService / 86400);
         $removalThreshold = intval("-" . $this->setting['removedayc']);
         $result = $daysRemaining <= $removalThreshold;
@@ -177,11 +153,11 @@ class ServiceMonitor
             $timelastconect = 0;
         } else {
             $time = strtotime($userData['online_at']);
-            $timelastconect = (time() - $time) / 86400;
+            $timelastconect = (ManifoldClock::now() - $time) / 86400;
         }
         if ($timelastconect == 0)
             return;
-        $timeService = $userData['expire'] - time();
+        $timeService = $userData['expire'] - ManifoldClock::now();
         $daysRemaining = intval($timeService / 86400);
         $removalThreshold = intval($this->setting['cronvolumere']);
         $result = $timelastconect >= $removalThreshold;
@@ -221,33 +197,6 @@ class ServiceMonitor
         if (!empty($modify['status']))
             update("invoice", "uuid", json_encode($userData['uuid']), "id_invoice", $invoice['id_invoice']);
     }
-    private function checkTimeExpiration($invoice, $user, $userData, $username)
-    {
-        $validStatuses = ['expired', 'on_hold', 'limited'];
-        if (in_array($userData['status'], $validStatuses))
-            return;
-        $timeRemaining = $userData['expire'] - time();
-        $daysRemaining = intval($timeRemaining / self::SECONDS_PER_DAY);
-        $warningThreshold = intval($this->setting['daywarn']) * self::SECONDS_PER_DAY;
-
-        $isTimeWarning = $timeRemaining <= $warningThreshold && $timeRemaining > 0;
-
-        if ($isTimeWarning) {
-            $message = $this->textBotLang['users']['notify']['greeting2'] .
-                sprintf($this->textBotLang['users']['notify']['timeRemaining'], $username, $daysRemaining) .
-                sprintf($this->textBotLang['users']['notify']['timeActionHint'], $this->text_Purchased_services) .
-                $this->textBotLang['users']['notify']['thanks'];
-            $reportMessage = $this->textBotLang['users']['notify']['timeTitle'] .
-                sprintf($this->textBotLang['users']['notify']['serviceUsername2'], $invoice['username']) .
-                sprintf($this->textBotLang['users']['notify']['serviceStatus2'], $userData['status']) .
-                sprintf($this->textBotLang['users']['notify']['remainingDays'], $daysRemaining);
-            $this->send_notifactions($invoice, $user, $message, true, $invoice['bottype']);
-            $this->sendReportNotification($reportMessage);
-            $this->updateInvoiceStatus("time", $invoice);
-            return true;
-        }
-    }
-
     private function send_notifactions($invoice, $status_cron_user, $message, $keyboard_active, $bot_token)
     {
         if (is_array($status_cron_user)) {
@@ -287,14 +236,6 @@ class ServiceMonitor
             'text' => $reportMessage,
             'parse_mode' => "HTML"
         ]);
-    }
-
-    private function updateInvoiceStatus($type, $invoice)
-    {
-        $data = json_decode($invoice['notifctions'], true);
-        $data[$type] = true;
-        $data = json_encode($data);
-        update("invoice", "notifctions", $data, "id_invoice", $invoice['id_invoice']);
     }
 }
 

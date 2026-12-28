@@ -7,8 +7,10 @@ require_once __DIR__ . '/../panels.php';
 require_once __DIR__ . '/../function.php';
 $ManagePanel = new ManagePanel();
 $textbotlang = languagechange();
-        $stmt = $pdo->prepare("SELECT * FROM invoice WHERE status != 'disabled' AND name_product = :mp1 ORDER BY RAND() LIMIT 15");
-        $stmt->execute([':mp1' => $textbotlang['common']['labels']['testServiceName']]);
+        // Manifold Bot: test accounts taken in any of the bot's languages.
+        $testNames = ManifoldLifecycle::testNames();
+        $stmt = $pdo->prepare("SELECT * FROM invoice WHERE status != 'disabled' AND name_product IN (" . implode(',', array_fill(0, count($testNames), '?')) . ") ORDER BY RAND() LIMIT 15");
+        $stmt->execute($testNames);
         while ($result = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $resultt  = trim($result['username']);
         $marzban_list_get = select("marzban_panel","*","name_panel",$result['Service_location'],"select");

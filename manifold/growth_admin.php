@@ -18,7 +18,7 @@ if (!class_exists('ManifoldGrowthAdmin')) {
         public const PAGES = [
             'rem' => [
                 'rem_on' => 'bool', 'rem_volume' => 'list', 'rem_days' => 'list',
-                'end_on' => 'bool', 'end_again' => 'list', 'del_buy' => 'bool',
+                'end_on' => 'bool', 'end_again' => 'list', 'del_on' => 'bool', 'del_days' => 'int', 'del_buy' => 'bool',
                 'winback_days' => 'list', 'winback_pct' => 'int', 'winback_hours' => 'int',
                 'noconn_hours' => 'int',
             ],

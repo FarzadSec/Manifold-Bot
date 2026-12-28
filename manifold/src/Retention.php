@@ -1,14 +1,21 @@
 <?php
-// Manifold Bot: reminders before a service runs out, a message with a renew button when
+// Manifold Bot: warnings before a service runs out, a message with a renew button when
 // it does, a buy button on the "deleted" message and "come back" messages afterwards.
 //
 // The notification cron (cronbot/NoticationsService.php) hands every live service to
-// check(); deletions by the cron call removed(); winback() runs at the end of each cron
-// pass. What was sent is kept per service and period in manifold_reminder.
+// check(), only its current invoice (ManifoldLifecycle). A warning goes once when the time
+// or volume left crosses one of its thresholds: the admin's own (cron settings daywarn and
+// volumewarn) and, with multi-step reminders on, the growth centre's extra steps. What was
+// sent is kept per service in manifold_reminder, so a late or skipped run still sends it;
+// a threshold is armed again once the value is back above it (a renewal or top-up).
+// Ended services go on to ManifoldLifecycle::ended(); winback() runs after each cron pass.
 
 final class ManifoldRetention
 {
     private const GB = 1073741824;
+
+    /** What a service's state holds about the messages it got (manifold_reminder.sent). */
+    private const FRESH = ['v' => [], 'd' => [], 'again' => [], 'why' => '', 'end' => 0, 'delwarn' => 0, 'del' => '', 'delfail' => 0];
 
     public static function enabled(): bool
     {
@@ -20,112 +27,162 @@ final class ManifoldRetention
      * @param array $user     the customer's user row
      * @param array $userData what the panel driver reports (status, data_limit, used_traffic, expire)
      * @param array $cron     the bot's cron switches (setting cron_status): volume, day, remove…
+     * @param array $setting  the bot's settings (daywarn, volumewarn, removedayc…)
      */
     public static function check(array $invoice, array $user, array $userData, array $cron, array $setting = []): void
     {
+        $now = ManifoldClock::now();
         $state = self::state((string) $invoice['id_invoice'], (string) $invoice['id_user']);
         $limit = (int) ($userData['data_limit'] ?? 0);
         $used = (int) ($userData['used_traffic'] ?? 0);
         $expire = (int) ($userData['expire'] ?? 0);
         $status = (string) ($userData['status'] ?? '');
-        $sent = $state['sent'];
-
-        // A new period (renewal, extra volume or time) starts the count again.
-        if ((int) $state['period_limit'] !== $limit) {
-            $sent['v'] = [];
-            if (($sent['why'] ?? '') === 'volume') {
-                $state['ended_at'] = 0;
-                $sent['again'] = [];
-                $sent['why'] = '';
-            }
-            $state['period_limit'] = $limit;
-        }
-        if ((int) $state['period_expire'] !== $expire) {
-            $sent['d'] = [];
-            if (($sent['why'] ?? '') === 'time') {
-                $state['ended_at'] = 0;
-                $sent['again'] = [];
-                $sent['why'] = '';
-            }
-            $state['period_expire'] = $expire;
-        }
-
+        $state['period_limit'] = $limit;
+        $state['period_expire'] = $expire;
         $muted = intval($user['status_cron'] ?? 1) === 0;
+        $steps = self::enabled();
+
+        if (in_array($status, ['expired', 'limited'], true)) {
+            if ((int) $state['ended_at'] === 0) {
+                $state['ended_at'] = $status === 'expired' && $expire > 0 && $expire <= $now ? $expire : $now;
+                $state['sent']['why'] = $status === 'limited' ? 'volume' : 'time';
+                $state['sent']['again'] = [];
+                $state['sent']['end'] = 0;
+            }
+            $lastDays = ManifoldLifecycle::ended($invoice, $user, $state, $muted);
+            $removeNow = !ManifoldLifecycle::deletes() && !empty($cron['remove']) && intval($setting['removedayc'] ?? 0) <= 0;
+            if (!$lastDays && $steps && ManifoldGrowth::on('end_on') && !$muted && !$removeNow) {
+                self::endMessages($invoice, $state, $now);
+            }
+            self::save($state);
+            return;
+        }
+
+        if ($status === 'active' || $status === 'Unknown') {
+            if ((int) $state['ended_at'] !== 0) {
+                // Live again (renewed or topped up): its end and deletion are off.
+                $state['ended_at'] = 0;
+                $state['sent'] = array_merge($state['sent'], ['again' => [], 'why' => '', 'end' => 0, 'delwarn' => 0, 'del' => '', 'delfail' => 0]);
+            }
+            $left = $limit - $used;
+            $state['sent']['v'] = $limit > 0 ? self::rearm($state['sent']['v'], $left / self::GB) : [];
+            if (!$muted && !empty($cron['volume']) && $limit > 0 && $left > 0) {
+                $volumeSteps = self::steps((float) ($setting['volumewarn'] ?? 0), $steps ? 'rem_volume' : null, fn($gb) => $gb * self::GB < $limit);
+                $hit = self::crossed($volumeSteps, $left / self::GB, $state['sent']['v']);
+                if ($hit !== null && self::warn($invoice, 'volume', $left, $steps)) {
+                    $state['sent']['v'] = self::markUpTo($volumeSteps, $hit, $state['sent']['v']);
+                }
+            }
+            $timeLeft = $expire - $now;
+            $state['sent']['d'] = $expire > 0 ? self::rearm($state['sent']['d'], $timeLeft / 86400) : [];
+            if (!$muted && !empty($cron['day']) && $expire > $now) {
+                $planDays = is_numeric($invoice['Service_time'] ?? null) ? (float) $invoice['Service_time'] : 0;
+                $daySteps = self::steps((float) ($setting['daywarn'] ?? 0), $steps ? 'rem_days' : null, fn($d) => $planDays <= 0 || $d < $planDays);
+                $hit = self::crossed($daySteps, $timeLeft / 86400, $state['sent']['d']);
+                if ($hit !== null && self::warn($invoice, 'time', $timeLeft, $steps)) {
+                    $state['sent']['d'] = self::markUpTo($daySteps, $hit, $state['sent']['d']);
+                }
+            }
+        }
 
         // Bought but never connected: offer the guide and support, once.
         $ncHours = ManifoldGrowth::int('noconn_hours');
-        if (!$muted && $ncHours > 0 && empty($sent['nc']) && in_array($status, ['active', 'Unknown', 'on_hold'], true)
+        if ($steps && !$muted && $ncHours > 0 && empty($state['sent']['nc']) && in_array($status, ['active', 'Unknown', 'on_hold'], true)
             && $used <= 0 && empty($userData['online_at']) && is_numeric($invoice['time_sell'] ?? null)
-            && time() - (int) $invoice['time_sell'] >= $ncHours * 3600) {
-            self::send($invoice, ManifoldGrowth::t('noConn', ['{service}' => self::h($invoice['username'])]), json_encode(['inline_keyboard' => [[
+            && $now - (int) $invoice['time_sell'] >= $ncHours * 3600) {
+            $sentNc = self::send($invoice, ManifoldGrowth::t('noConn', ['{service}' => self::h($invoice['username'])]), json_encode(['inline_keyboard' => [[
                 ['text' => ManifoldGrowth::t('btnHelp'), 'callback_data' => 'helpbtn'],
                 ['text' => ManifoldGrowth::t('btnSupport'), 'callback_data' => 'supportbtns'],
             ]]], JSON_UNESCAPED_UNICODE));
-            $sent['nc'] = 1;
+            $state['sent']['nc'] = $sentNc ? 1 : 0;
         }
-        if (in_array($status, ['expired', 'limited'], true)) {
-            $removeNow = !empty($cron['remove']) && intval($setting['removedayc'] ?? 0) <= 0;
-            if (ManifoldGrowth::on('end_on') && !$muted && !$removeNow) {
-                if ((int) $state['ended_at'] === 0) {
-                    $why = $status === 'limited' ? 'volume' : 'time';
-                    self::send($invoice, ManifoldGrowth::t($why === 'volume' ? 'endVolume' : 'endTime', ['{service}' => self::h($invoice['username'])]), self::renewKeyboard($invoice));
-                    $state['ended_at'] = time();
-                    $sent['why'] = $why;
-                    $sent['again'] = [];
-                } else {
-                    foreach (array_reverse(ManifoldGrowth::numbers('end_again')) as $hours) {
-                        $mark = (string) $hours;
-                        if (in_array($mark, $sent['again'] ?? [], true)) {
-                            continue;
-                        }
-                        if (time() - (int) $state['ended_at'] >= $hours * 3600) {
-                            self::send($invoice, ManifoldGrowth::t('endAgain', ['{service}' => self::h($invoice['username'])]), self::renewKeyboard($invoice));
-                            $sent['again'][] = $mark;
-                        }
-                        break;
-                    }
-                }
-            }
-        } elseif (in_array($status, ['active', 'Unknown'], true)) {
-            if ((int) $state['ended_at'] !== 0) {
-                $state['ended_at'] = 0;
-                $sent['again'] = [];
-                $sent['why'] = '';
-            }
-            if (!$muted && !empty($cron['volume']) && $limit > 0) {
-                $left = $limit - $used;
-                $steps = array_filter(ManifoldGrowth::numbers('rem_volume'), fn($gb) => $gb > 0 && $gb * self::GB < $limit);
-                $hit = self::crossed($steps, $left > 0 ? $left / self::GB : -1, $sent['v'] ?? []);
-                if ($hit !== null) {
-                    self::send($invoice, ManifoldGrowth::t('remVolume', [
-                        '{service}' => self::h($invoice['username']),
-                        '{left}' => formatBytes($left),
-                    ]), self::renewKeyboard($invoice));
-                    $sent['v'] = self::markUpTo($steps, $hit, $sent['v'] ?? []);
-                }
-            }
-            if (!$muted && !empty($cron['day']) && $expire > time()) {
-                $left = $expire - time();
-                $days = is_numeric($invoice['Service_time'] ?? null) ? (float) $invoice['Service_time'] : 0;
-                $steps = array_filter(ManifoldGrowth::numbers('rem_days'), fn($d) => $d > 0 && ($days <= 0 || $d < $days));
-                $hit = self::crossed($steps, $left / 86400, $sent['d'] ?? []);
-                if ($hit !== null) {
-                    $vars = ['{service}' => self::h($invoice['username']), '{days}' => (string) max(1, (int) floor($left / 86400)), '{hours}' => (string) max(1, (int) ceil($left / 3600))];
-                    self::send($invoice, ManifoldGrowth::t($left >= 86400 ? 'remDays' : 'remHours', $vars), self::renewKeyboard($invoice));
-                    $sent['d'] = self::markUpTo($steps, $hit, $sent['d'] ?? []);
-                }
-            }
-        }
-
-        $state['sent'] = $sent;
         self::save($state);
+    }
+
+    /** The end message, then the reminders while the service is still there. */
+    private static function endMessages(array $invoice, array &$state, int $now): void
+    {
+        $sent = &$state['sent'];
+        $service = ['{service}' => self::h($invoice['username'])];
+        if (empty($sent['end'])) {
+            $text = ManifoldGrowth::t(($sent['why'] ?? '') === 'volume' ? 'endVolume' : 'endTime', $service);
+            if (ManifoldLifecycle::deletes()) {
+                $text .= ManifoldGrowth::t('endDeleteNote', ['{days}' => (string) ManifoldLifecycle::days()]);
+            }
+            if (self::send($invoice, $text, self::renewKeyboard($invoice))) {
+                $sent['end'] = $now;
+            }
+            return;
+        }
+        // Counted from the end message; they stop where the deletion warning takes over.
+        $until = ManifoldLifecycle::deletes() ? (ManifoldLifecycle::days() - 1) * 24 : PHP_INT_MAX;
+        foreach (array_reverse(ManifoldGrowth::numbers('end_again')) as $hours) {
+            $mark = (string) $hours;
+            if (in_array($mark, $sent['again'] ?? [], true) || $hours >= $until) {
+                continue;
+            }
+            if ($now - (int) $sent['end'] >= $hours * 3600 && self::send($invoice, ManifoldGrowth::t('endAgain', $service), self::renewKeyboard($invoice))) {
+                $sent['again'][] = $mark;
+            }
+            break;
+        }
+    }
+
+    /**
+     * The thresholds of one kind: the admin's main value and, with multi-step reminders,
+     * the growth centre's list; $fits drops those that make no sense for the plan.
+     */
+    private static function steps(float $main, ?string $extra, callable $fits): array
+    {
+        $all = $main > 0 ? [(string) $main => $main] : [];
+        foreach ($extra !== null ? ManifoldGrowth::numbers($extra) : [] as $n) {
+            $all[(string) $n] = $n;
+        }
+        return array_values(array_filter($all, fn($n) => $n > 0 && $fits($n)));
+    }
+
+    /** One warning, in the multi-step texts or the bot's own single-warning texts. */
+    private static function warn(array $invoice, string $kind, int $left, bool $steps): bool
+    {
+        global $textbotlang;
+        $service = self::h($invoice['username']);
+        if ($steps) {
+            $text = $kind === 'volume'
+                ? ManifoldGrowth::t('remVolume', ['{service}' => $service, '{left}' => formatBytes($left)])
+                : ManifoldGrowth::t($left >= 86400 ? 'remDays' : 'remHours', [
+                    '{service}' => $service,
+                    '{days}' => (string) max(1, (int) round($left / 86400)),
+                    '{hours}' => (string) max(1, (int) ceil($left / 3600)),
+                ]);
+            return self::send($invoice, $text, self::renewKeyboard($invoice));
+        }
+        $texts = is_array($textbotlang) ? $textbotlang : languagechange();
+        $notify = $texts['users']['notify'];
+        $menu = $texts['textbot']['purchasedServices'] ?? '';
+        if ($kind === 'volume') {
+            $text = $notify['greeting'] . sprintf($notify['volumeRemaining'], $service, formatBytes($left)) . sprintf($notify['volumeActionHint'], $menu);
+            $report = $notify['volumeTitle'] . sprintf($notify['serviceUsername'], $service) . sprintf($notify['remainingVolume'], formatBytes($left));
+        } else {
+            $days = max(0, intdiv($left, 86400));
+            $text = $notify['greeting2'] . sprintf($notify['timeRemaining'], $service, $days) . sprintf($notify['timeActionHint'], $menu) . $notify['thanks'];
+            $report = $notify['timeTitle'] . sprintf($notify['serviceUsername2'], $service) . sprintf($notify['remainingDays'], $days);
+        }
+        $keyboard = json_encode(['inline_keyboard' => [[['text' => $texts['keyboard']['renewService'], 'callback_data' => 'extend_' . $invoice['id_invoice']]]]], JSON_UNESCAPED_UNICODE);
+        if (!self::send($invoice, $text, $keyboard)) {
+            return false;
+        }
+        $chat = config_get('setting', 'Channel_Report');
+        if (!empty($chat)) {
+            telegram('sendmessage', ['chat_id' => $chat, 'message_thread_id' => config_get('topic', 'reportcron'), 'text' => $report, 'parse_mode' => 'HTML']);
+        }
+        return true;
     }
 
     /** The cron deleted this service: "come back" messages may follow. */
     public static function removed(array $invoice): void
     {
         $state = self::state((string) $invoice['id_invoice'], (string) $invoice['id_user']);
-        $state['removed_at'] = time();
+        $state['removed_at'] = ManifoldClock::now();
         $state['winback'] = [];
         $state['done'] = 0;
         self::save($state);
@@ -152,7 +209,7 @@ final class ManifoldRetention
         $st->execute();
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $state = self::decode($row);
-            $state['updated_at'] = time();
+            $state['updated_at'] = ManifoldClock::now();
             $user = select('user', '*', 'id', $row['id_user'], 'select', ['cache' => false]);
             // Only the latest deleted service of a customer speaks, and only while they
             // have no live service; a blocked or muted customer gets nothing.
@@ -164,7 +221,7 @@ final class ManifoldRetention
                 self::save($state);
                 continue;
             }
-            $daysGone = (time() - (int) $row['removed_at']) / 86400;
+            $daysGone = (ManifoldClock::now() - (int) $row['removed_at']) / 86400;
             $due = null;
             foreach ($steps as $d) {
                 if (!in_array((string) $d, $state['winback'], true) && $daysGone >= $d) {
@@ -204,7 +261,7 @@ final class ManifoldRetention
             return;
         }
         $state['kind'] = 'test';
-        $state['removed_at'] = time();
+        $state['removed_at'] = ManifoldClock::now();
         $state['winback'] = [];
         $state['done'] = 0;
         self::save($state);
@@ -228,7 +285,7 @@ final class ManifoldRetention
                 self::save($state);
                 continue;
             }
-            $hoursGone = (time() - (int) $row['removed_at']) / 3600;
+            $hoursGone = (ManifoldClock::now() - (int) $row['removed_at']) / 3600;
             $due = null;
             foreach ($steps as $h) {
                 if (!in_array((string) $h, $state['winback'], true) && $hoursGone >= $h) {
@@ -293,6 +350,12 @@ final class ManifoldRetention
         return $hit;
     }
 
+    /** Keeps the marks of the thresholds $value is still at or below; the rest may fire again. */
+    public static function rearm(array $sent, float $value): array
+    {
+        return array_values(array_filter($sent, fn($mark) => $value <= (float) $mark));
+    }
+
     /** Marks $hit and every larger threshold as sent: one message covers them all. */
     public static function markUpTo(array $steps, float $hit, array $sent): array
     {
@@ -309,10 +372,15 @@ final class ManifoldRetention
         return json_encode(['inline_keyboard' => [[['text' => ManifoldGrowth::t('btnRenew'), 'callback_data' => 'extend_' . $invoice['id_invoice']]]]], JSON_UNESCAPED_UNICODE);
     }
 
-    private static function send(array $invoice, string $text, ?string $keyboard): void
+    /**
+     * Sends to the service's customer, through the bot that sold it. True when Telegram took
+     * it or refused it for good (blocked bot, no such chat); false means try again later.
+     */
+    public static function send(array $invoice, string $text, ?string $keyboard): bool
     {
         $token = $invoice['bottype'] ?? null;
-        sendmessage($invoice['id_user'], $text, $keyboard, 'HTML', is_string($token) && $token !== '' ? $token : null);
+        $r = sendmessage($invoice['id_user'], $text, $keyboard, 'HTML', is_string($token) && $token !== '' ? $token : null);
+        return !empty($r['ok']) || in_array(intval($r['error_code'] ?? 0), [400, 403], true);
     }
 
     private static function h($value): string
@@ -332,7 +400,7 @@ final class ManifoldRetention
             'kind' => 'service',
             'period_limit' => -1,
             'period_expire' => -1,
-            'sent' => ['v' => [], 'd' => [], 'again' => [], 'why' => ''],
+            'sent' => self::FRESH,
             'ended_at' => 0,
             'removed_at' => 0,
             'winback' => [],
@@ -341,16 +409,21 @@ final class ManifoldRetention
         ];
     }
 
-    private static function decode(array $row): array
+    public static function decode(array $row): array
     {
         $sent = json_decode((string) ($row['sent'] ?? ''), true);
         $winback = json_decode((string) ($row['winback'] ?? ''), true);
-        $row['sent'] = array_merge(['v' => [], 'd' => [], 'again' => [], 'why' => ''], is_array($sent) ? $sent : []);
+        $sent = is_array($sent) ? $sent : [];
+        if (!array_key_exists('end', $sent) && (int) ($row['ended_at'] ?? 0) > 0) {
+            // Kept before 1.5: ended_at was set by the end message itself.
+            $sent['end'] = (int) $row['ended_at'];
+        }
+        $row['sent'] = array_merge(self::FRESH, $sent);
         $row['winback'] = is_array($winback) ? array_map('strval', $winback) : [];
         return $row;
     }
 
-    private static function save(array $state): void
+    public static function save(array $state): void
     {
         global $pdo;
         $pdo->prepare('INSERT INTO manifold_reminder (id_invoice, id_user, kind, period_limit, period_expire, sent, ended_at, removed_at, winback, done, updated_at)
@@ -368,7 +441,7 @@ final class ManifoldRetention
                 (int) $state['removed_at'],
                 json_encode(array_values($state['winback'])),
                 (int) $state['done'],
-                time(),
+                ManifoldClock::now(),
             ]);
         if (function_exists('clearSelectCache')) {
             clearSelectCache('manifold_reminder');

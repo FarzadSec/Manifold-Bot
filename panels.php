@@ -174,6 +174,10 @@ class ManagePanel
     }
     function extend($Method_extend, $new_limit, $time_day, $username, $code_product, $name_panel)
     {
+        // Manifold Bot: held, so the cron cannot delete the service while it is renewed.
+        $lifecycleHold = ManifoldLifecycle::hold((string) $username);
+        if (!$lifecycleHold->ok)
+            return array('status' => false, 'msg' => 'service is being removed, try again');
         $panel = select("marzban_panel", "*", "code_panel", $name_panel, "select");
         $product = select("product", "*", "code_product", $code_product, "select");
         $invoice = select("invoice", "*", "username", $username, "select");
@@ -268,6 +272,10 @@ class ManagePanel
     }
     function extra_volume($username_account, $code_panel, $limit_volume_new)
     {
+        // Manifold Bot: held, so the cron cannot delete the service while it is topped up.
+        $lifecycleHold = ManifoldLifecycle::hold((string) $username_account);
+        if (!$lifecycleHold->ok)
+            return array('status' => false, 'msg' => 'service is being removed, try again');
         $panel = select("marzban_panel", "*", "code_panel", $code_panel, "select");
         $invoice = select("invoice", "*", "username", $username_account, "select");
         if ($panel == false) {
@@ -313,6 +321,10 @@ class ManagePanel
     }
     function extra_time($username_account, $code_panel, $limit_time_new)
     {
+        // Manifold Bot: held, so the cron cannot delete the service while it is topped up.
+        $lifecycleHold = ManifoldLifecycle::hold((string) $username_account);
+        if (!$lifecycleHold->ok)
+            return array('status' => false, 'msg' => 'service is being removed, try again');
         $panel = select("marzban_panel", "*", "code_panel", $code_panel, "select");
         $invoice = select("invoice", "*", "username", $username_account, "select");
         if ($panel == false) {

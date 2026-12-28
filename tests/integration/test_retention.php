@@ -33,8 +33,8 @@ mb_mf_set($svc, [], (int) (29.6 * MB_GB));
 $c = $notify();
 mb_check('volume 0.5GB step', mb_contains($sentTo($c), 'حجم سرویس رو به اتمام'));
 
-// 2.5 days left: one message for the 3 day step.
-mb_mf_set($svc, ['expiryTime' => (time() + 60 * 3600) * 1000]);
+// 40 hours left: one message for the main 2 day warning (setting daywarn).
+mb_mf_set($svc, ['expiryTime' => (time() + 40 * 3600) * 1000]);
 $c = $notify();
 mb_check('days step', mb_contains($sentTo($c), '2 روز'), json_encode($sentTo($c), JSON_UNESCAPED_UNICODE));
 $c = $notify();
@@ -51,7 +51,7 @@ mb_check('end message', mb_contains($sentTo($c), 'زمان سرویس‌تان �
 $c = $notify();
 mb_check('end once', count($sentTo($c)) === 0);
 // A day later and still not renewed: reminded again.
-mb_q('UPDATE manifold_reminder SET ended_at = ? WHERE id_invoice = ?', [time() - 25 * 3600, $inv['id_invoice']]);
+mb_q("UPDATE manifold_reminder SET ended_at = ?, sent = JSON_SET(sent, '$.end', ?) WHERE id_invoice = ?", [time() - 25 * 3600, time() - 25 * 3600, $inv['id_invoice']]);
 $c = $notify();
 mb_check('end again', mb_contains($sentTo($c), 'هنوز خاموش'), json_encode($sentTo($c), JSON_UNESCAPED_UNICODE));
 
@@ -62,7 +62,9 @@ mb_check('renewed: silent', count($sentTo($c)) === 0, json_encode($sentTo($c), J
 $st = mb_q('SELECT * FROM manifold_reminder WHERE id_invoice = ?', [$inv['id_invoice']])[0];
 mb_check('renewed: state reset', (int) $st['ended_at'] === 0 && json_decode($st['sent'], true)['d'] === []);
 
-// Deletion by the cron: buy button, no end message first, then win-back.
+// Deletion by the bot's own delete cron (with the deletion of unrenewed services off):
+// buy button, no end message first, then win-back.
+mb_setting('del_on', '0', 'growth');
 mb_setting('cron_status', ['day' => true, 'volume' => true, 'remove' => true, 'remove_volume' => false, 'test' => false, 'on_hold' => false, 'uptime_node' => false, 'uptime_panel' => false]);
 mb_setting('removedayc', '0');
 mb_mf_set($svc, ['expiryTime' => (time() - 3600) * 1000, 'enable' => false]);

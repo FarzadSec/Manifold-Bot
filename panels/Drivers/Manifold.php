@@ -62,7 +62,7 @@ class ManifoldPanelDriver extends BasePanelDriver
         if (empty($client['enable'])) {
             // The panel switches an account off when its volume or time runs out;
             // report the reason, which is what the bot offers a renewal for.
-            if ($expiry > 0 && $expiry <= time() * 1000) {
+            if ($expiry > 0 && $expiry <= ManifoldClock::now() * 1000) {
                 return 'expired';
             }
             if ($total > 0 && $used >= $total) {
@@ -73,7 +73,7 @@ class ManifoldPanelDriver extends BasePanelDriver
         if ($expiry < 0) {
             return 'on_hold';
         }
-        if ($expiry > 0 && $expiry <= time() * 1000) {
+        if ($expiry > 0 && $expiry <= ManifoldClock::now() * 1000) {
             return 'expired';
         }
         if ($total > 0 && $used >= $total) {
@@ -374,7 +374,7 @@ class ManifoldPanelDriver extends BasePanelDriver
 
         $expiryMs = intval($client['expiryTime'] ?? 0);
         $expire = $expiryMs > 0 ? intdiv($expiryMs, 1000) : 0;
-        if (in_array('expired', $states, true) && $expiryMs > 0 && $expiryMs <= time() * 1000) {
+        if (in_array('expired', $states, true) && $expiryMs > 0 && $expiryMs <= ManifoldClock::now() * 1000) {
             $status = 'expired';
         } elseif ($expiryMs < 0) {
             $status = 'on_hold';
