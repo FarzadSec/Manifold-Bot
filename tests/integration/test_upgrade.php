@@ -168,4 +168,73 @@ mb_check('reseller bot: the second account is made', $resold !== null && $bundle
 mb_check('reseller bot: the second person\'s files come from the reseller\'s bot', count($fromReseller) === 2
     && str_contains(implode("\n", array_map(fn($d) => (string) ($d['params']['document_body'] ?? ''), $fromReseller)), (string) ($resold['client']['privateKey'] ?? '-')), json_encode(array_column($c, 'method')));
 
+// 10. A test account renewed into the plan for two ends up as a fresh purchase of that plan.
+$testOf = function (int $uid): array {
+    mb_text($uid, '/start');
+    mb_cb($uid, 'usertestbtn');
+    $inv = mb_q('SELECT * FROM invoice WHERE id_user = ?', [$uid])[0] ?? [];
+    // Connected once: the test runs and has an hour left.
+    mb_mf_set((string) ($inv['username'] ?? ''), ['expiryTime' => (time() + 3600) * 1000], 10 * 1048576);
+    return $inv;
+};
+$t = 6007;
+$tinv = $testOf($t);
+$tsvc = (string) ($tinv['username'] ?? '');
+mb_check('a test account is made', $tsvc !== '' && mb_mf_client($tsvc) !== null && $tinv['name_product'] === 'سرویس تست', json_encode($tinv, JSON_UNESCAPED_UNICODE));
+$c = $renew($t, $tinv, $two);
+mb_check('test renewed into the plan for two: renewed', mb_contains(mb_texts($c, $t), 'تمدید انجام شد'), implode("\n", mb_texts($c, $t)));
+mb_check('test renewed into the plan for two: two accounts', $bundle($tsvc) === [$tsvc, $tsvc . '_2'] && mb_mf_client($tsvc . '_2') !== null, json_encode($bundle($tsvc)));
+mb_check('test renewed into the plan for two: the plan\'s limits on both', mb_mf_client($tsvc)['client']['limitHwid'] === 2 && (mb_mf_client($tsvc . '_2')['client']['limitHwid'] ?? null) === 2
+    && mb_mf_client($tsvc)['client']['userLimit'] === 1, json_encode(mb_mf_client($tsvc)['client']));
+mb_check('test renewed into the plan for two: the second person\'s files sent', count($docs($c, $t)) === 2);
+mb_check('test renewed into the plan for two: the invoice carries the plan', mb_one('SELECT name_product FROM invoice WHERE id_invoice = ?', [$tinv['id_invoice']]) === 'WireGuard for two'
+    && mb_one('SELECT price_product FROM invoice WHERE id_invoice = ?', [$tinv['id_invoice']]) === '180000');
+
+// 11. A test account whose renewal fails stays a test: refunded, not renamed to the paid plan.
+$f = 6008;
+$finv = $testOf($f);
+touch(mb_mf_state() . '.updatefail');
+$c = $renew($f, $finv, $two, 500000);
+unlink(mb_mf_state() . '.updatefail');
+mb_check('failed renewal of a test: money back, no success', $balance($f) === 500000 && !mb_contains(mb_texts($c, $f), 'تمدید انجام شد'), implode("\n", mb_texts($c, $f)));
+mb_check('failed renewal of a test: still a test', mb_one('SELECT name_product FROM invoice WHERE id_invoice = ?', [$finv['id_invoice']]) === 'سرویس تست'
+    && mb_one('SELECT price_product FROM invoice WHERE id_invoice = ?', [$finv['id_invoice']]) === (string) $finv['price_product'],
+    (string) mb_one('SELECT name_product FROM invoice WHERE id_invoice = ?', [$finv['id_invoice']]));
+mb_check('failed renewal of a test: no second account', mb_mf_client($finv['username'] . '_2') === null && $bundle($finv['username']) === [$finv['username']]);
+
+// 12. A test that ran out while its renewal holds it: the test cron leaves it to the renewal.
+$h = 6009;
+$hinv = $testOf($h);
+mb_mf_set($hinv['username'], ['expiryTime' => (time() - 60) * 1000]);
+$lock = 'mb_svc_' . sha1(strtolower($hinv['username']));
+$held = mb_pdo()->query("SELECT GET_LOCK('$lock', 0)")->fetchColumn();
+mb_cron('configtest');
+mb_check('the test cron leaves a held test alone', (int) $held === 1 && mb_mf_client($hinv['username']) !== null && mb_one('SELECT Status FROM invoice WHERE id_invoice = ?', [$hinv['id_invoice']]) !== 'disabled');
+mb_pdo()->query("SELECT RELEASE_LOCK('$lock')");
+mb_cron('configtest');
+mb_check('and ends it once released', mb_mf_client($hinv['username']) === null && mb_one('SELECT Status FROM invoice WHERE id_invoice = ?', [$hinv['id_invoice']]) === 'disabled');
+
+// 13. Paid by a gateway (receipt confirmed by the admin): the test gets the plan's two accounts.
+mb_text(MB_ADMIN, '/start');
+mb_text(MB_ADMIN, '👨‍💼 پنل مدیریت');
+mb_cb(MB_ADMIN, 'mg:x:gw');
+mb_cb(MB_ADMIN, 'mg:x:gw:new');
+mb_text(MB_ADMIN, '💎 Tether');
+mb_text(MB_ADMIN, 'Send USDT to <code>TXYZ123</code>');
+mb_text(MB_ADMIN, '10000,0,0,0,0');
+$gw = (string) mb_one('SELECT id FROM manifold_gateway LIMIT 1');
+$g = 6010;
+$ginv = $testOf($g);
+$c = $renew($g, $ginv, $two, 0);
+$c = mb_cb($g, 'mgw_' . $gw);
+$order = (string) mb_one('SELECT id_order FROM payment_report WHERE id_user = ? ORDER BY time DESC LIMIT 1', [(string) $g]);
+mb_cb($g, 'sendresidcart-' . $order);
+mb_document($g, 'receipt.pdf');
+$c = mb_cb(MB_ADMIN, 'Confirm_pay_' . $order);
+mb_check('gateway renewal of a test: renewed', mb_contains(mb_texts($c, $g), 'تمدید'), implode("\n", mb_texts($c, $g)));
+mb_check('gateway renewal of a test: two accounts with the plan\'s limits', $bundle($ginv['username']) === [$ginv['username'], $ginv['username'] . '_2']
+    && (mb_mf_client($ginv['username'] . '_2')['client']['limitHwid'] ?? null) === 2 && mb_mf_client($ginv['username'])['client']['limitHwid'] === 2, json_encode($bundle($ginv['username'])));
+mb_check('gateway renewal of a test: the second person\'s files sent', count($docs($c, $g)) === 2, json_encode(array_column($c, 'method')));
+mb_check('gateway renewal of a test: the invoice carries the plan', mb_one('SELECT name_product FROM invoice WHERE id_invoice = ?', [$ginv['id_invoice']]) === 'WireGuard for two');
+
 mb_done();

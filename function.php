@@ -1421,10 +1421,6 @@ function DirectPayment($order_id, $image = 'images.jpg')
             $stmt->execute([':mp2' => $nameloc['Service_location'], ':mp3' => $Balance_id['agent'], ':mp4' => $codeproduct]);
             $prodcut = $stmt->fetch(PDO::FETCH_ASSOC);
         }
-        if ($nameloc['name_product'] == $textbotlang['common']['labels']['testServiceFn']) {
-            update("invoice", "name_product", $prodcut['name_product'], "id_invoice", $nameloc['id_invoice']);
-            update("invoice", "price_product", $prodcut['price_product'], "id_invoice", $nameloc['id_invoice']);
-        }
         $extend = $ManagePanel->extend($marzban_list_get['Methodextend'], $prodcut['Volume_constraint'], $prodcut['Service_time'], $nameloc['username'], $prodcut['code_product'], $marzban_list_get['code_panel']);
         if ($extend['status'] == false) {
             update("service_other", "output", json_encode($extend), "id", $service_order['id']);
@@ -1451,6 +1447,11 @@ function DirectPayment($order_id, $image = 'images.jpg')
 
         update("service_other", "output", json_encode($extend), "id", $service_order['id']);
         update("service_other", "status", "paid", "id", $service_order['id']);
+        // Manifold Bot: a renewed test takes the plan's name only once the renewal is done.
+        if ($nameloc['name_product'] == $textbotlang['common']['labels']['testServiceFn']) {
+            update("invoice", "name_product", $prodcut['name_product'], "id_invoice", $nameloc['id_invoice']);
+            update("invoice", "price_product", $prodcut['price_product'], "id_invoice", $nameloc['id_invoice']);
+        }
         if (!empty($serviceParams['discount_code'])) {
             $text_report = sprintf($textbotlang['Admin']['reportgroup']['discountCodeUsedFn'], $Balance_id['username'], $Balance_id['id'], $serviceParams['discount_code']);
             if (strlen($setting['Channel_Report']) > 0) {
