@@ -15,11 +15,16 @@ final class ManifoldMiniApp
     /**
      * One row per account of a service with an address, numbered when there are several.
      * An account's panel address (panel_sub_url) wins over the one handed to the customer.
+     * None when the admin hides the panel's address (subvip): the bot's own /sub/ serves the
+     * links only, not this page, and the panel's page would show its host.
      *
      * @return array<int, array<int, array<string, mixed>>>
      */
-    public static function rows(array $accounts): array
+    public static function rows(array $panel, array $accounts): array
     {
+        if (($panel['subvip'] ?? '') === 'onsubvip') {
+            return [];
+        }
         $urls = [];
         foreach ($accounts as $account) {
             $url = trim((string) ($account['panel_sub_url'] ?? $account['sub_url'] ?? ''));
@@ -44,7 +49,7 @@ final class ManifoldMiniApp
         if (!is_string($keyboard) || !is_array($panel) || ($panel['type'] ?? '') !== 'manifold' || !is_array($dataUser)) {
             return $keyboard;
         }
-        $rows = self::rows((array) ($dataUser['manifold_accounts'] ?? []));
+        $rows = self::rows($panel, (array) ($dataUser['manifold_accounts'] ?? []));
         $markup = json_decode($keyboard, true);
         if (!$rows || !is_array($markup) || !is_array($markup['inline_keyboard'] ?? null)) {
             return $keyboard;
@@ -62,7 +67,7 @@ final class ManifoldMiniApp
         if (!is_array($panel) || ($panel['type'] ?? '') !== 'manifold' || !is_array($created)) {
             return;
         }
-        $rows = self::rows((array) ($created['manifold']['accounts'] ?? []));
+        $rows = self::rows($panel, (array) ($created['manifold']['accounts'] ?? []));
         if ($rows) {
             sendmessage($chatId, self::t('intro'), json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 'HTML');
         }

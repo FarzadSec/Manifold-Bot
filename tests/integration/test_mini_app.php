@@ -69,7 +69,7 @@ mb_check('two accounts get two numbered pages', count($pages) === 2 && $pages[0]
 
 // 4. Telegram opens only https pages inside itself: an http page opens in the browser.
 $GLOBALS['textbotlang'] = $fa;
-$rows = ManifoldMiniApp::rows([['sub_url' => 'http://203.0.113.5:2096/sub/abc'], ['sub_url' => 'not a link']]);
+$rows = ManifoldMiniApp::rows(['subvip' => 'offsubvip'], [['sub_url' => 'http://203.0.113.5:2096/sub/abc'], ['sub_url' => 'not a link']]);
 mb_check('an http page is a link button', count($rows) === 1 && ($rows[0][0]['url'] ?? '') === 'http://203.0.113.5:2096/sub/abc' && !isset($rows[0][0]['web_app']), json_encode($rows));
 
 // 5. A reseller's own bot shows the same button in its service view.
@@ -164,5 +164,18 @@ foreach ($calls as $call) {
     }
 }
 mb_check("an updated reseller bot's test account comes with its page", count($tested) === 1, json_encode($calls, JSON_UNESCAPED_UNICODE));
+
+// 8. The admin hides the panel's address (subvip: the bot serves /sub/ itself). The bot's /sub/
+// gives the links only, not the page, so there is no page button: it would show the panel's host.
+mb_q("UPDATE marzban_panel SET subvip = 'onsubvip' WHERE name_panel = 'Manifold DE'");
+$vu = 9202;
+$offset = mb_log_size();
+$vinv = mb_buy($vu, $plan);
+$calls = mb_calls_since($offset);
+$panelHost = fn(array $calls) => array_values(array_filter(mb_buttons($calls, $vu), fn($b) => str_contains($b['text'], 'راهنمای اتصال') && str_contains((string) $b['data'], 'sub.example.com')));
+mb_check('hidden panel address: the service was delivered', mb_contains(mb_texts($calls, $vu), (string) ($vinv['username'] ?? '-')), json_encode(mb_texts($calls, $vu), JSON_UNESCAPED_UNICODE));
+mb_check('hidden panel address: no page button after the purchase', page_buttons($calls, $vu) === [] && $panelHost($calls) === [], json_encode(mb_buttons($calls, $vu), JSON_UNESCAPED_UNICODE));
+$calls = mb_cb($vu, 'product_' . $vinv['id_invoice']);
+mb_check('hidden panel address: no page button in the service view', page_buttons($calls, $vu) === [] && $panelHost($calls) === [], json_encode(mb_buttons($calls, $vu), JSON_UNESCAPED_UNICODE));
 
 mb_done();

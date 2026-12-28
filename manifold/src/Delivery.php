@@ -216,8 +216,8 @@ class ManifoldDelivery
      * What a delivery sends, in order, without sending it: each step is a document, a QR
      * photo or a text. $accounts are package()'s (an account may carry 'password', for an
      * OpenVPN profile that asks for its login). $meta: title, product, location, volume,
-     * days (all HTML-ready), domain (the bot's host) and reply_markup (an inline keyboard
-     * for the first message with the service's details).
+     * days (all HTML-ready), domain (the bot's host), reply_markup (an inline keyboard
+     * for the first message with the service's details) and panel (its marzban_panel row).
      *
      * @return array<int, array<string, mixed>>
      */
@@ -375,7 +375,7 @@ class ManifoldDelivery
                 }
             }
             // The account's whole page with the connection guide, inside Telegram where it can be.
-            foreach (ManifoldMiniApp::rows([['sub_url' => $pageBase]]) as $row) {
+            foreach (ManifoldMiniApp::rows((array) ($meta['panel'] ?? []), [['sub_url' => $pageBase]]) as $row) {
                 $rows[] = $row;
             }
             if ($wantsApp && ($profile['app_url'] ?? '') !== '') {
@@ -515,6 +515,7 @@ class ManifoldDelivery
             'domain' => (string) ($domainhosts ?? ''),
             'reply_markup' => is_string($replyMarkup) ? $replyMarkup : null,
             'count' => $count,
+            'panel' => $panel,
         ]);
         self::run($steps, $userId, $token);
         return true;
