@@ -151,6 +151,23 @@ class ManifoldApi
         return $this->call('POST', '/panel/api/clients/' . rawurlencode($email) . '/attach', ['inboundIds' => array_values(array_map('intval', $inboundIds))]);
     }
 
+    /**
+     * Gives the service whose first account is $email $count accounts (Manifold 0.30+): new ones
+     * copy the first account's plan with keys and logins of their own, a smaller count removes
+     * the last of $others. $limits (userLimit, limitIp, limitHwid, speedLimit) go on every account.
+     * An older panel answers 404.
+     */
+    public function setAccounts(string $email, int $count, array $others, array $limits = []): array
+    {
+        $body = ['count' => $count, 'accounts' => array_values(array_map('strval', $others))];
+        foreach (['userLimit', 'limitIp', 'limitHwid', 'speedLimit'] as $key) {
+            if (isset($limits[$key])) {
+                $body[$key] = intval($limits[$key]);
+            }
+        }
+        return $this->call('POST', '/panel/api/clients/' . rawurlencode($email) . '/accounts', $body);
+    }
+
     public function resetTraffic(string $email): array
     {
         return $this->call('POST', '/panel/api/clients/resetTraffic/' . rawurlencode($email));

@@ -29,6 +29,11 @@ if ($params === [] && is_string($raw) && $raw !== '') {
 }
 foreach ($_FILES as $field => $file) {
     $params[$field] = '@file:' . ($file['name'] ?? 'upload');
+    // Text files (configs) are kept, so a test can tell whose config was sent.
+    $body = is_file($file['tmp_name'] ?? '') ? (string) file_get_contents($file['tmp_name'], false, null, 0, 16384) : '';
+    if ($body !== '' && mb_check_encoding($body, 'UTF-8')) {
+        $params[$field . '_body'] = $body;
+    }
 }
 
 $fp = fopen($counterFile, 'c+');

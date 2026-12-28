@@ -1473,6 +1473,8 @@ function DirectPayment($order_id, $image = 'images.jpg')
         $priceproductformat = number_format($prodcut['price_product']);
         $textextend = sprintf($textbotlang['users']['extend']['successFn'], $usernamepanel, $prodcut['name_product'], $priceproductformat);
         sendmessage($Balance_id['id'], $textextend, $keyboardextendfnished, 'HTML');
+        // Manifold Bot: the people a renewal into a plan for more added get their configs now.
+        ManifoldUpgrade::notify($marzban_list_get, $nameloc['username'], $extend, $Balance_id['id']);
         if (intval($setting['scorestatus']) == 1 and !in_array($Balance_id['id'], $admin_ids)) {
             sendmessage($Balance_id['id'], $textbotlang['users']['affiliates']['pointsEarned2Alt'], null, 'html');
             $scorenew = $Balance_id['score'] + 2;

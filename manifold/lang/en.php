@@ -197,6 +197,8 @@ If every service was found, press the button below.',
             'accountLine' => '{n}. {email} · {status} · used {used}',
             'appLine' => '📱 App sign-in: this service\'s subscription link + username {username}',
             'resendButton' => '📦 Get the connection details again',
+            'headerAdded' => "➕ <b>Connection details of the new user</b>\nYour service now has {count} users; each one connects with their own details.",
+            'accountsRemoved' => 'ℹ️ With the new plan your service has {count} user(s). {list} no longer connects.',
         ],
         'plan' => [
             'locations' => '🌍 Locations: {v}',

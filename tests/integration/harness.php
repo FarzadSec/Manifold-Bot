@@ -11,9 +11,10 @@ if (PHP_SAPI !== 'cli') {
 }
 
 const MB_ADMIN = 1000;
-const MB_PORT_BOT = 18080;
-const MB_PORT_TG = 18081;
-const MB_PORT_MF = 18082;
+// Ports may be moved so that two runs on one machine do not answer each other's requests.
+define('MB_PORT_BOT', intval(getenv('MB_PORT_BOT') ?: 18080));
+define('MB_PORT_TG', intval(getenv('MB_PORT_TG') ?: 18081));
+define('MB_PORT_MF', intval(getenv('MB_PORT_MF') ?: 18082));
 
 $GLOBALS['mb'] = [
     'repo' => realpath(__DIR__ . '/../..'),

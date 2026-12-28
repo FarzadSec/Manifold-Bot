@@ -1910,6 +1910,8 @@ $output
 ▫️مبلغ تمدید $priceproductformat تومان
 ";
     sendmessage($from_id, $textextend, $keyboardextendfnished, 'HTML');
+    // Manifold Bot: the people a renewal into a plan for more added get their configs now.
+    ManifoldUpgrade::notify($marzban_list_get, $nameloc['username'], $extend, $from_id);
     $timejalali = jdate('Y/m/d H:i:s');
     $text_report = "📣 جزئیات تمدید اکانت در ربات نماینده ثبت شد .
     

@@ -2034,6 +2034,8 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $balanceformatsellbefore = number_format($user['Balance'], 0);
     $textextend = sprintf($textbotlang['users']['extend']['success'], $nameloc['username'], $prodcut['name_product'], $priceproductformat);
     sendmessage($from_id, $textextend, $keyboardextendfnished, 'HTML');
+    // Manifold Bot: the people a renewal into a plan for more added get their configs now.
+    ManifoldUpgrade::notify($marzban_list_get, $nameloc['username'], $extend, $from_id);
     $timejalali = jdate('Y/m/d H:i:s');
     $Response = json_encode([
         'inline_keyboard' => [
@@ -6984,6 +6986,8 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $balanceformatsell = number_format(select("user", "Balance", "id", $from_id, "select")['Balance'], 0);
     $textextend = sprintf($textbotlang['users']['extend']['success2'], $usernamePanelExtends, $prodcut['name_product'], $prodcut['price_product']);
     sendmessage($from_id, $textextend, $keyboard, 'HTML');
+    // Manifold Bot: the people a renewal into a plan for more added get their configs now.
+    ManifoldUpgrade::notify($marzban_list_get, $usernamePanelExtends, $extend, $from_id);
     $timejalali = jdate('Y/m/d H:i:s');
     $text_report = sprintf($textbotlang['Admin']['reportgroup']['renewalDetails'], $from_id, $username, $usernamePanelExtends, $first_name, $marzban_list_get['name_panel'], $prodcut['name_product'], $prodcut['Volume_constraint'], $prodcut['Service_time'], $prodcut['price_product'], $balanceformatsell, $timejalali);
     if (strlen($setting['Channel_Report']) > 0) {
