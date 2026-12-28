@@ -342,14 +342,18 @@ class ManifoldDelivery
             }
             $text = implode("\n\n", array_filter($blocks, fn($b) => $b !== ''));
 
-            // Buttons, most useful first: the app's one-tap sign-in, its download page, Happ,
-            // then the keyboard the caller gave (the connection guide).
+            // Buttons, most useful first: the app's one-tap sign-in, the subscription page, the
+            // app's download page, Happ, then the keyboard the caller gave (the connection guide).
             $rows = [];
             if ($wantsApp && $open !== '') {
                 $label = ManifoldTemplates::render('app_button', ['{app}' => $appName]);
                 if ($label !== '') {
                     $rows[] = [['text' => strip_tags($label), 'url' => $open, 'style' => 'success']];
                 }
+            }
+            // The account's whole page with the connection guide, inside Telegram where it can be.
+            foreach (ManifoldMiniApp::rows([['sub_url' => $pageBase]]) as $row) {
+                $rows[] = $row;
             }
             if ($wantsApp && ($profile['app_url'] ?? '') !== '') {
                 $rows[] = [['text' => self::t('appDownload', ['{app}' => $appName]), 'url' => $profile['app_url'], 'style' => 'primary']];

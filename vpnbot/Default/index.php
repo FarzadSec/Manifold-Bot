@@ -1508,6 +1508,8 @@ $textonebuy
     }
     #-----------------------------#
     $keyboardsetting = json_encode($keyboardsetting);
+    // Manifold Bot: the subscription page with its connection guide, as a Mini App.
+    $keyboardsetting = ManifoldMiniApp::onTop($keyboardsetting, $marzban, $DataUserOut);
     if (!in_array($status, ["active", "on_hold", "disabled", "Unknown"])) {
         $textinfo = "وضعیت سرویس : <b>$status_var</b>
 نام کاربری سرویس : {$DataUserOut['username']}

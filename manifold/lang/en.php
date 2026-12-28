@@ -5,6 +5,11 @@
 
 return array_replace_recursive([
     'manifold' => [
+        // The button that opens the customer's subscription page (manifold/src/MiniApp.php).
+        'miniApp' => [
+            'open' => '📱 Full subscription and connection guide',
+            'openNumbered' => '📱 User {n}: subscription and connection guide',
+        ],
         'admin' => [
             'askUrl' => "🌐 Send the Manifold panel's address with its base path.\nExample: <code>https://panel.example.com:2053/mpanel</code>\n\nIt is the address you open the panel's login page with.",
             'askToken' => "🔑 Send the panel's API token.\n\nCreate one in the panel: <b>Settings → API Tokens → New token</b> (admin scope)\nor on the panel's server: <code>manifold setting -getApiToken -tokenName bot</code>",

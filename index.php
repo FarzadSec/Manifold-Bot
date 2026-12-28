@@ -1202,6 +1202,8 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         $textinfo = sprintf($textbotlang['users']['status']['infoFull'], $status_var, $DataUserOut['username'], $userpassword, $nameconfig, $nameloc['Service_location'], $nameloc['name_product'], $LastTraffic, $usedTrafficGb, $RemainingVolume, $Percent, $expirationDate, $day, $textconnect);
     }
     $textinfo .= ManifoldDelivery::accountsBlock($marzban, $DataUserOut);
+    // Manifold Bot: the subscription page with its connection guide, as a Mini App.
+    $keyboardsetting = ManifoldMiniApp::onTop($keyboardsetting, $marzban, $DataUserOut);
     if ($user['step'] == "getuseragnetservice") {
         sendmessage($from_id, $textinfo, $keyboardsetting, 'html');
     } elseif ($datain == "productcheckdata") {

@@ -11,9 +11,10 @@ if (PHP_SAPI !== 'cli') {
 }
 
 const MB_ADMIN = 1000;
-const MB_PORT_BOT = 18080;
-const MB_PORT_TG = 18081;
-const MB_PORT_MF = 18082;
+// Overridable so that several checkouts can run their tests side by side.
+define('MB_PORT_BOT', (int) (getenv('MB_PORT_BOT') ?: 18080));
+define('MB_PORT_TG', (int) (getenv('MB_PORT_TG') ?: 18081));
+define('MB_PORT_MF', (int) (getenv('MB_PORT_MF') ?: 18082));
 
 $GLOBALS['mb'] = [
     'repo' => realpath(__DIR__ . '/../..'),
