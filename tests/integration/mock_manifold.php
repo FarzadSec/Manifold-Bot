@@ -19,6 +19,45 @@ if (getenv('MB_MF_DOWN') === '1' || is_file($stateFile . '.down')) {
     return;
 }
 
+// Marzban (/api/admin/token, /api/user/<name>) and Marzneshin (/api/admins/token, /api/users/<name>,
+// its subscription at /mzsub/<name>): the reads and deletions the cron makes, for panels that
+// report a periodic volume reset. Their users are "others" in the state file (mb_other_add).
+$otherPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+if (preg_match('~^/(api/|mzsub/)~', $otherPath)) {
+    $fp = fopen($stateFile, 'c+');
+    flock($fp, LOCK_EX);
+    $state = json_decode((string) stream_get_contents($fp), true) ?: ['clients' => [], 'calls' => []];
+    $state['calls'][] = ['path' => $otherPath, 'method' => $_SERVER['REQUEST_METHOD'] ?? 'GET'];
+    header('Content-Type: application/json');
+    if (preg_match('~^/api/admins?/token$~', $otherPath)) {
+        echo json_encode(['access_token' => 'other-token', 'token_type' => 'bearer']);
+    } elseif (($_SERVER['HTTP_AUTHORIZATION'] ?? '') !== 'Bearer other-token' && !str_starts_with($otherPath, '/mzsub/')) {
+        http_response_code(401);
+        echo json_encode(['detail' => 'Not authenticated']);
+    } elseif (preg_match('~^/mzsub/(.+)$~', $otherPath, $m)) {
+        header('Content-Type: text/plain');
+        echo 'vless://00000000-0000-4000-8000-000000000000@203.0.113.7:443#' . rawurldecode($m[1]) . "\n";
+    } elseif (preg_match('~^/api/users?/([^/]+)$~', $otherPath, $m) && isset($state['others'][rawurldecode($m[1])])) {
+        $name = rawurldecode($m[1]);
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'DELETE') {
+            unset($state['others'][$name]);
+            echo json_encode(['detail' => 'User successfully deleted']);
+        } else {
+            echo json_encode($state['others'][$name] + ['username' => $name], JSON_UNESCAPED_SLASHES);
+        }
+    } else {
+        http_response_code(404);
+        echo json_encode(['detail' => 'User not found']);
+    }
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
+    fflush($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    return;
+}
+
 $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
 if ($auth !== 'Bearer test-token') {
     http_response_code(401);

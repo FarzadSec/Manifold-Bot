@@ -42,10 +42,11 @@ final class ManifoldRetention
         $muted = intval($user['status_cron'] ?? 1) === 0;
         $steps = self::enabled();
 
-        if (in_array($status, ['expired', 'limited'], true)) {
+        $endedBy = ManifoldLifecycle::endedBy($userData, $now);
+        if ($endedBy !== null) {
             if ((int) $state['ended_at'] === 0) {
-                $state['ended_at'] = $status === 'expired' && $expire > 0 && $expire <= $now ? $expire : $now;
-                $state['sent']['why'] = $status === 'limited' ? 'volume' : 'time';
+                $state['ended_at'] = $endedBy === 'time' && $expire > 0 && $expire <= $now ? $expire : $now;
+                $state['sent']['why'] = $endedBy;
                 $state['sent']['again'] = [];
                 $state['sent']['end'] = 0;
             }
@@ -58,12 +59,12 @@ final class ManifoldRetention
             return;
         }
 
+        if ((int) $state['ended_at'] !== 0 && in_array($status, ['active', 'Unknown', 'limited'], true)) {
+            // Live again (renewed or topped up), or waiting for its period's volume: not over.
+            $state['ended_at'] = 0;
+            $state['sent'] = array_merge($state['sent'], ['again' => [], 'why' => '', 'end' => 0, 'delwarn' => 0, 'del' => '', 'delfail' => 0]);
+        }
         if ($status === 'active' || $status === 'Unknown') {
-            if ((int) $state['ended_at'] !== 0) {
-                // Live again (renewed or topped up): its end and deletion are off.
-                $state['ended_at'] = 0;
-                $state['sent'] = array_merge($state['sent'], ['again' => [], 'why' => '', 'end' => 0, 'delwarn' => 0, 'del' => '', 'delfail' => 0]);
-            }
             $left = $limit - $used;
             $state['sent']['v'] = $limit > 0 ? self::rearm($state['sent']['v'], $left / self::GB) : [];
             if (!$muted && !empty($cron['volume']) && $limit > 0 && $left > 0) {

@@ -52,6 +52,28 @@ final class ManifoldLifecycle
         return in_array((string) ($invoice['name_product'] ?? ''), self::testNames(), true);
     }
 
+    /**
+     * Why a service is over by what its panel reports: 'time', 'volume', or null while it runs.
+     * A plan the panel resets every period (data_limit_reset) is not over when one period's
+     * volume is used up while paid time is left: the panel gives the volume back.
+     */
+    public static function endedBy(array $userData, int $now): ?string
+    {
+        $status = (string) ($userData['status'] ?? '');
+        if ($status === 'expired') {
+            return 'time';
+        }
+        if ($status !== 'limited') {
+            return null;
+        }
+        $reset = strtolower(trim((string) ($userData['data_limit_reset'] ?? '')));
+        $expire = (int) ($userData['expire'] ?? 0);
+        if ($reset !== '' && $reset !== 'no_reset' && ($expire <= 0 || $expire > $now)) {
+            return null;
+        }
+        return 'volume';
+    }
+
     /** Whether this is the invoice the customer holds the service by: its newest live one. */
     public static function isCurrent(array $invoice): bool
     {
@@ -158,7 +180,7 @@ final class ManifoldLifecycle
                 if (($state['sent']['del'] ?? '') !== 'deleting') {
                     return;
                 }
-            } elseif (!in_array($data['status'] ?? '', ['expired', 'limited'], true)) {
+            } elseif (self::endedBy($data, ManifoldClock::now()) === null) {
                 return;
             }
         }

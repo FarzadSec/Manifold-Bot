@@ -129,7 +129,9 @@ class MarzneshinPanelDriver extends BasePanelDriver
                     'subscription_url' => $UsernameData['subscription_url'],
                     'sub_updated_at' => $UsernameData['sub_updated_at'],
                     'sub_last_user_agent' => $UsernameData['sub_last_user_agent'],
-                    'uuid' => null
+                    'uuid' => null,
+                    // Manifold Bot: a periodic reset keeps a used-up period from ending the service.
+                    'data_limit_reset' => $UsernameData['data_limit_reset_strategy'] ?? null
                 );
             }
         }

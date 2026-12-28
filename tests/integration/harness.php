@@ -700,6 +700,29 @@ function mb_mf_add(string $email, array $client, array $inboundIds = [1], int $u
     fclose($fp);
 }
 
+/**
+ * A user on the fake Marzban or Marzneshin panel (same server as the fake Manifold panel), in
+ * that panel's own fields (status, data_limit, used_traffic, expire, data_limit_reset_strategy…).
+ */
+function mb_other_add(string $username, array $user): void
+{
+    $fp = fopen(mb_mf_state(), 'c+');
+    flock($fp, LOCK_EX);
+    $state = json_decode((string) stream_get_contents($fp), true) ?: ['clients' => []];
+    $state['others'][$username] = $user;
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
+    flock($fp, LOCK_UN);
+    fclose($fp);
+}
+
+function mb_other_user(string $username): ?array
+{
+    $state = json_decode((string) @file_get_contents(mb_mf_state()), true);
+    return $state['others'][$username] ?? null;
+}
+
 /** Deletes an account from the fake panel, as an admin deleting it by hand would. */
 function mb_mf_remove(string $email): void
 {
