@@ -50,4 +50,21 @@ mb_cb(MB_ADMIN, 'transferaccount_9303');
 mb_text(MB_ADMIN, '9304');
 $moved('the bot', 9303, 9304, $invoice, 'bot_moved_bot');
 
+// Follow-ups waiting for the customer (after a test, with their personal code) go to the new id.
+$from = 9305;
+$to = 9306;
+mb_text($from, '/start');
+mb_text($to, '/start');
+$ended = time() - 25 * 3600;
+mb_q("INSERT INTO manifold_reminder (id_invoice, id_user, kind, period_limit, period_expire, sent, ended_at, removed_at, winback, done, updated_at)
+    VALUES ('test9305', ?, 'test', 0, 0, '{}', 0, ?, '[]', 0, ?)", [(string) $from, $ended, $ended]);
+mb_q("INSERT INTO discountsell (codeDiscount, usedDiscount, price, limitDiscount, agent, usefirst, useuser, code_panel, code_product, time, type) VALUES ('TFOLLOW1', '0', '10', '1', 'allusers', '0', '1', '/all', 'all', ?, 'buy')", [(string) (time() + 48 * 3600)]);
+mb_q("INSERT INTO manifold_personal_code (code, id_user, reason, pct, created_at, expires_at) VALUES ('TFOLLOW1', ?, 'test', 10, ?, ?)", [(string) $from, time(), time() + 48 * 3600]);
+mb_cb(MB_ADMIN, 'transferaccount_' . $from);
+mb_text(MB_ADMIN, (string) $to);
+$calls = mb_cron('configtest');
+mb_check('a waiting follow-up goes to the new id', mb_contains(mb_texts($calls, $to), 'اکانت تست') && mb_texts($calls, $from) === [], json_encode([mb_texts($calls, $to), mb_texts($calls, $from)], JSON_UNESCAPED_UNICODE));
+mb_check('with the personal code, which now belongs to the new id', mb_contains(mb_texts($calls, $to), 'TFOLLOW1') && mb_one("SELECT id_user FROM manifold_personal_code WHERE code = 'TFOLLOW1'") === (string) $to,
+    json_encode(mb_texts($calls, $to), JSON_UNESCAPED_UNICODE));
+
 mb_done();
