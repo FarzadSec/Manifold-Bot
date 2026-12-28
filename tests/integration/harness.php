@@ -72,7 +72,8 @@ function mb_serve(int $port, string $docroot, ?string $router, array $env): void
     foreach ($env as $k => $v) {
         $envs .= $k . '=' . escapeshellarg($v) . ' ';
     }
-    $cmd = $envs . 'PHP_CLI_SERVER_WORKERS=4 nohup php -S 127.0.0.1:' . $port . ' -t ' . escapeshellarg($docroot)
+    // OPcache off: every test rewrites config.php and the code, and a reused server must see it.
+    $cmd = $envs . 'PHP_CLI_SERVER_WORKERS=4 nohup php -d opcache.enable=0 -S 127.0.0.1:' . $port . ' -t ' . escapeshellarg($docroot)
         . ($router ? ' ' . escapeshellarg($router) : '') . ' > ' . escapeshellarg(mb_run() . '/.test/server-' . $port . '.log') . ' 2>&1 &';
     exec($cmd);
     for ($i = 0; $i < 50 && !mb_port_open($port); $i++) {
@@ -439,12 +440,29 @@ function mb_cron(string $job): array
     return mb_calls_since($offset);
 }
 
-/** Texts (and captions) of messages sent in $calls, optionally to one chat. */
+/**
+ * Runs $code with the bot loaded the way its entry point loads it: the main bot, or with
+ * $botPath (mb_add_reseller_bot's) a reseller bot. Returns what $code printed.
+ */
+function mb_php(string $code, string $botPath = ''): string
+{
+    $load = $botPath === ''
+        ? "chdir(" . var_export(mb_run(), true) . ");\nrequire_once 'config.php';\nrequire_once 'botapi.php';\nrequire_once 'function.php';\n"
+        : "chdir(" . var_export(mb_run() . dirname($botPath), true) . ");\n\$Pathfiles = " . var_export(mb_run() . '/', true) . ";\n"
+            . "require_once 'config.php';\nrequire_once \$Pathfiles . 'function.php';\nrequire_once \$Pathfiles . 'config.php';\nrequire_once 'botapi.php';\n";
+    $script = mb_run() . '/.test/run-' . bin2hex(random_bytes(4)) . '.php';
+    file_put_contents($script, "<?php\n" . $load . "\$textbotlang = languagechange();\n" . $code . "\n");
+    $out = mb_sh('php ' . escapeshellarg($script));
+    unlink($script);
+    return $out;
+}
+
+/** Texts (and captions) of messages delivered in $calls (not those the API refused), optionally to one chat. */
 function mb_texts(array $calls, ?int $chat = null): array
 {
     $t = [];
     foreach ($calls as $c) {
-        if (!in_array(strtolower($c['method']), ['sendmessage', 'editmessagetext', 'sendphoto', 'senddocument', 'editmessagecaption', 'sendvideo'], true)) {
+        if (isset($c['error']) || !in_array(strtolower($c['method']), ['sendmessage', 'editmessagetext', 'sendphoto', 'senddocument', 'editmessagecaption', 'sendvideo'], true)) {
             continue;
         }
         if ($chat !== null && (string) ($c['params']['chat_id'] ?? '') !== (string) $chat) {
@@ -455,12 +473,12 @@ function mb_texts(array $calls, ?int $chat = null): array
     return $t;
 }
 
-/** Every button (text and callback_data/url) in the messages of $calls. */
+/** Every button (text and callback_data/url) in the delivered messages of $calls. */
 function mb_buttons(array $calls, ?int $chat = null): array
 {
     $b = [];
     foreach ($calls as $c) {
-        if ($chat !== null && (string) ($c['params']['chat_id'] ?? '') !== (string) $chat) {
+        if (isset($c['error']) || ($chat !== null && (string) ($c['params']['chat_id'] ?? '') !== (string) $chat)) {
             continue;
         }
         $markup = json_decode((string) ($c['params']['reply_markup'] ?? ''), true);
@@ -650,11 +668,31 @@ function mb_admin_ready(): void
     }
 }
 
+/** Lets this test's bot send messages the API refuses (a test of what follows a refusal). */
+function mb_allow_refused(): void
+{
+    $GLOBALS['mb']['allowRefused'] = true;
+}
+
+/** Messages the fake Bot API refused since setup (unparsable HTML, too long), as the API said. */
+function mb_refused(): array
+{
+    return array_values(array_map(
+        fn($c) => $c['method'] . ' to ' . ($c['params']['chat_id'] ?? '?') . ': ' . $c['error'],
+        array_filter(mb_calls_since(0), fn($c) => isset($c['error']))
+    ));
+}
+
 function mb_done(): void
 {
     $errors = mb_php_errors();
+    if (empty($GLOBALS['mb']['allowRefused'])) {
+        foreach (mb_refused() as $r) {
+            $errors[] = "the Bot API refused $r";
+        }
+    }
     foreach ($errors as $e) {
-        echo "PHP ERROR: $e\n";
+        echo "ERROR: $e\n";
     }
     $fail = $GLOBALS['mb']['fail'] + count($errors);
     echo $fail === 0 ? "ok: {$GLOBALS['mb']['count']} checks\n" : "$fail problems in {$GLOBALS['mb']['count']} checks\n";
