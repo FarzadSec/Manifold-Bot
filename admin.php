@@ -7057,18 +7057,13 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
         sendmessage($from_id, $textbotlang['Admin']['manageUser']['transferSameUser'], $keyboardadmin, 'HTML');
         return;
     }
+    // Manifold Bot: one transfer for the bot and the admin API (manifold/src/AccountTransfer.php, P2-07).
+    if (!ManifoldAccountTransfer::transfer($user['Processing_value'], $text)) {
+        sendmessage($from_id, $textbotlang['Admin']['notUser'], $keyboardadmin, 'HTML');
+        step("home", $from_id);
+        return;
+    }
     sendmessage($from_id, $textbotlang['Admin']['manageUser']['transferDone'], $keyboardadmin, 'HTML');
-    $targetBalance = intval(select("user", "Balance", "id", $text, "select")['Balance'] ?? 0);
-    $stmt = $pdo->prepare("DELETE FROM user WHERE id = :id_user");
-    $stmt->bindParam(':id_user', $text, PDO::PARAM_STR);
-    $stmt->execute();
-    update("user", "id", $text, "id", $user['Processing_value']);
-    update("payment_report", "id_user", $text, "id_user", $user['Processing_value']);
-    update("invoice", "id_user", $text, "id_user", $user['Processing_value']);
-    update("support_message", "iduser", $text, "iduser", $user['Processing_value']);
-    update("service_other", "id_user", $text, "id_user", $user['Processing_value']);
-    update("giftcodeconsumed", "id_user", $text, "id_user", $user['Processing_value']);
-    addBalance($text, $targetBalance);
     step("home", $from_id);
 } elseif ($text == $textbotlang['keyboard']['qrBackground']) {
     sendmessage($from_id, $textbotlang['Admin']['managepanel']['askQrBackground'], $backadmin, 'HTML');

@@ -5,6 +5,8 @@ require_once __DIR__ . '/../function.php';
 require_once __DIR__ . '/utils.php';
 $textbotlang = languagechange();
 require_once __DIR__ . '/../botapi.php';
+// Manifold Bot: the account transfer shared with the bot (P2-07).
+require_once __DIR__ . '/../manifold/src/AccountTransfer.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 date_default_timezone_set('Asia/Tehran');
@@ -438,17 +440,9 @@ function usr_transfer_account(array $data, string $method): void
         sendJsonResponse(false, "inavlid user_id", [], 200);
     if (!ctype_digit((string) $data["new_userid"]) || !ctype_digit((string) $data["chat_id"]))
         sendJsonResponse(false, "inavlid user_id", [], 200);
-    if (!rowExists("user", "id", $data['chat_id']))
+    // Manifold Bot: one transfer for the bot and the admin API; the target keeps its balance (P2-07).
+    if (!ManifoldAccountTransfer::transfer($data['chat_id'], $data['new_userid']))
         sendJsonResponse(false, "source user not found", [], 200);
-    $stmt = $pdo->prepare("DELETE FROM user WHERE id = :id_user");
-    $stmt->execute([':id_user' => $data["new_userid"]]);
-    update("user", "id", $data["new_userid"], "id", $data['chat_id']);
-    update("payment_report", "id_user", $data["new_userid"], "id_user", $data['chat_id']);
-    update("invoice", "id_user", $data["new_userid"], "id_user", $data['chat_id']);
-    update("support_message", "iduser", $data["new_userid"], "iduser", $data['chat_id']);
-    update("service_other", "id_user", $data["new_userid"], "id_user", $data['chat_id']);
-    update("giftcodeconsumed", "id_user", $data["new_userid"], "id_user", $data['chat_id']);
-    update("botsaz", "id_user", $data["new_userid"], "id_user", $data['chat_id']);
     sendJsonResponse(true, "Successful");
 }
 
