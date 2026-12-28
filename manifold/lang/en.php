@@ -180,6 +180,7 @@ If every service was found, press the button below.',
         'security' => [
             'ticketNotYours' => '⛔️ This message is not for you. Only the support of this department or its sender can answer it.',
             'roleTooLow' => '⛔️ Only an administrator or a Seller admin can do this.',
+            'cronCurl' => "If your host's cron can only fetch an address (curl), use this line:\n<code>%s</code>",
         ],
         'delivery' => [
             'header' => '✅ <b>Your service is ready</b>',

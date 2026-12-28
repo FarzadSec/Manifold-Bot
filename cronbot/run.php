@@ -9,6 +9,16 @@ date_default_timezone_set('Asia/Tehran');
 
 require_once $cronbotDir . '/jobs.php';
 
+// Manifold Bot: a web request must carry the cron key; the command line needs none (P2-04).
+if (PHP_SAPI !== 'cli') {
+    require_once dirname($cronbotDir) . '/config.php';
+    $cronKey = (string) ($_GET['key'] ?? '');
+    if ($cronKey === '' || !hash_equals(mirza_cron_secret($pdo), $cronKey)) {
+        http_response_code(403);
+        exit;
+    }
+}
+
 $lockFh = fopen($cronbotDir . '/.run.lock', 'c+');
 if ($lockFh === false) {
     exit(1);

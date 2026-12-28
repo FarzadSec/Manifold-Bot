@@ -588,6 +588,8 @@ function cronStatusMenu()
     $text .= implode("\n", $lines);
     if (!$dispatcherRunning) {
         $text .= "\n\n" . sprintf($labels['command'], htmlspecialchars(mirza_cron_dispatcher_command((string) $domainhosts)));
+        // Manifold Bot: hosts that can only fetch an address need the one with the cron key (P2-04).
+        $text .= "\n\n" . sprintf($textbotlang['manifold']['security']['cronCurl'], htmlspecialchars(mirza_cron_dispatcher_curl_command('https://' . $domainhosts, mirza_cron_secret($GLOBALS['pdo']))));
     }
     $keyboard = json_encode([
         'inline_keyboard' => [
